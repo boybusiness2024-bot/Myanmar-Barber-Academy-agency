@@ -92,6 +92,14 @@ export const DEFAULT_FORM_FIELDS: FormField[] = [
     order: 3,
   },
   {
+    id: 'field_mba_graduate',
+    label: 'Are you an MBA (Myanmar Barber Academy) Graduate?',
+    type: 'select',
+    required: true,
+    options: ['Yes — MBA Graduate', 'No — Not an MBA Graduate'],
+    order: 4,
+  },
+  {
     id: 'field_experience',
     label: 'Barber Work Experience',
     type: 'select',
@@ -102,7 +110,7 @@ export const DEFAULT_FORM_FIELDS: FormField[] = [
       '1 – 3 Years',
       '3+ Years Senior',
     ],
-    order: 4,
+    order: 5,
   },
   {
     id: 'field_skills',
@@ -110,22 +118,22 @@ export const DEFAULT_FORM_FIELDS: FormField[] = [
     type: 'textarea',
     required: true,
     placeholder: 'e.g. Skin Fade, Taper, Scissor Cut, Beard Styling, Hair Coloring...',
-    order: 5,
+    order: 6,
   },
   {
     id: 'field_expected_salary',
     label: 'Expected Monthly Salary',
     type: 'text',
-    required: false,
+    required: true,
     placeholder: 'e.g. 400,000 MMK or Negotiable',
-    order: 6,
+    order: 7,
   },
   {
     id: 'field_cv_file',
-    label: 'Certificate / Portfolio Photo (Optional)',
+    label: 'Certificate / Portfolio Photo',
     type: 'file',
-    required: false,
-    order: 7,
+    required: true,
+    order: 8,
   },
 ];
 

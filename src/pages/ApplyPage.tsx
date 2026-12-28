@@ -177,22 +177,29 @@ export function ApplyPage() {
     }
 
     if (!profilePhotoFile && !profilePhotoPreview) {
-      setError('Please upload your profile photo.');
+      setError('Profile Photo is required. Please upload your profile photo before submitting.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
+    // Strict validation: ALL fields (text, select, photo/file) must be completed before submitting
+    const missingFields: string[] = [];
     for (const f of fields) {
-      if (f.required) {
-        if (f.type === 'file') {
-          if (!fileUploads[f.id] && !answers[f.id]) {
-            setError(`Please upload a file for "${f.label}".`);
-            return;
-          }
-        } else if (!answers[f.id]?.trim()) {
-          setError(`Please fill in "${f.label}".`);
-          return;
+      if (f.type === 'file') {
+        if (!fileUploads[f.id] && !answers[f.id]) {
+          missingFields.push(f.label);
         }
+      } else if (!answers[f.id]?.trim()) {
+        missingFields.push(f.label);
       }
+    }
+
+    if (missingFields.length > 0) {
+      setError(
+        `All fields are mandatory. Please complete: ${missingFields.join(', ')}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
 
     setHasScrolledToBottom(false);
@@ -534,19 +541,21 @@ export function ApplyPage() {
                 </div>
               </div>
 
-              {/* Dynamic Form Fields */}
+              {/* Dynamic Form Fields — All fields strictly mandatory */}
               <div className="card-elevated space-y-5 rounded-2xl p-5 sm:p-6">
+                <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs font-medium text-neutral-700">
+                  All fields and photos marked with <span className="font-bold text-red-600">*</span> are mandatory and must be completed before submitting.
+                </div>
                 {fields.map((field) => (
                   <div key={field.id} className="space-y-1.5">
                     <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
-                      {field.label}{' '}
-                      {field.required && <span className="text-red-600">*</span>}
+                      {field.label} <span className="text-red-600">*</span>
                     </label>
 
                     {field.type === 'textarea' ? (
                       <textarea
                         rows={4}
-                        required={field.required}
+                        required
                         placeholder={field.placeholder || ''}
                         value={answers[field.id] || ''}
                         onChange={(e) =>
@@ -559,7 +568,7 @@ export function ApplyPage() {
                       />
                     ) : field.type === 'select' ? (
                       <select
-                        required={field.required}
+                        required
                         value={answers[field.id] || ''}
                         onChange={(e) =>
                           setAnswers((prev) => ({
@@ -581,7 +590,7 @@ export function ApplyPage() {
                         <label className="flex cursor-pointer items-center justify-between gap-3">
                           <span className="truncate text-xs text-neutral-600">
                             {fileUploads[field.id]?.name ||
-                              'Choose an image or PDF file (max 10MB)'}
+                              'Required: Choose an image or PDF file (max 10MB)'}
                           </span>
                           <span className="shrink-0 rounded-full border border-black bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors">
                             Choose File
@@ -602,7 +611,7 @@ export function ApplyPage() {
                     ) : (
                       <input
                         type={field.type}
-                        required={field.required}
+                        required
                         placeholder={field.placeholder || ''}
                         value={answers[field.id] || ''}
                         onChange={(e) =>
