@@ -9,3 +9,6 @@ binding = "ASSETS"
 [[r2_buckets]]
 binding = "MBA_BUCKET"
 bucket_name = "mbaa"
+
+[vars]
+R2_PUBLIC_URL = "https://pub-b6dd253b15a04bd4bb214908674a2f35.r2.dev"
