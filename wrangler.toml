@@ -5,3 +5,7 @@ compatibility_date = "2025-02-01"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
+
+[[r2_buckets]]
+binding = "MBA_BUCKET"
+bucket_name = "mbaa"
