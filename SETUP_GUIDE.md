@@ -23,7 +23,7 @@
    - Bucket Settings → **Public Access** (R2.dev subdomain သို့မဟုတ် Custom Domain) ကို Enable လုပ်ပြီး Public URL ကို မှတ်ထားပါ (ဥပမာ - `https://pub-xxxx.r2.dev`)။
    - *(R2 Public URL မဖွင့်ရသေးလျှင်လည်း `/api/file?key=...` proxy မှတစ်ဆင့် အလိုအလျောက် ပြသပေးပါသည်)*
 2. **Cloudflare Pages** → **Create a project** → **Connect to Git**:
-   - GitHub Repository **`linchannel/Myanmar-Barber-Academy-Agency-`** ကို ရွေးပါ။
+   - GitHub Repository **`boybusiness2024-bot/Myanmar-Barber-Academy-agency`** ကို ရွေးပါ။
    - **Build command**: `npm run build`
    - **Build output directory**: `dist`
 3. **Cloudflare Pages → Settings → Functions → R2 bucket bindings**:
@@ -49,7 +49,7 @@
 
 ## 3. GitHub Auto-Update
 
-GitHub repository (`https://github.com/linchannel/Myanmar-Barber-Academy-Agency-.git`) သို့ Code အသစ် `git push` လုပ်လိုက်တိုင်း Cloudflare Pages မှ အလိုအလျောက် Build ပြီး Website ကို Auto-Update လုပ်ပေးပါမည်။
+GitHub repository (`https://github.com/boybusiness2024-bot/Myanmar-Barber-Academy-agency.git`) သို့ Code အသစ် `git push` လုပ်လိုက်တိုင်း Cloudflare Pages မှ အလိုအလျောက် Build ပြီး Website ကို Auto-Update လုပ်ပေးပါမည်။
 
 ```bash
 git add .
