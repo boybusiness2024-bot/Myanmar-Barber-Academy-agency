@@ -173,8 +173,8 @@ export function LandingPage() {
 
       {/* Footer with discreet Admin link at the very bottom */}
       <footer className="border-t border-neutral-100 bg-white px-6 py-5">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 text-xs text-neutral-400 sm:flex-row">
-          <span>© {new Date().getFullYear()} Myanmar Barber Academy Agency. All rights reserved.</span>
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 text-xs text-neutral-500 sm:flex-row">
+          <span>Powered By MBA Agency.</span>
           <Link
             to="/admin/login"
             className="text-[11px] font-medium text-neutral-400 hover:text-black transition-colors"
