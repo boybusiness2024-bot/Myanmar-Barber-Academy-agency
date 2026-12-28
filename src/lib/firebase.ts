@@ -3,13 +3,22 @@ import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyD5i5GkrvYL_mkW1FVDWhBiOkVOdA_uwV8',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'mbaa-359c2.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'mbaa-359c2',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'mbaa-359c2.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '1029407968924',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:1029407968924:web:cb8ffebfd8d1e6dda1a759',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-MW4VGMC7J3',
 };
 
 export const isFirebaseConfigured = Boolean(
