@@ -15,6 +15,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../lib/firebase';
 import {
+  findAdminByEmailOrUsername,
   getSuperAdminProfile,
   getUserProfile,
   updateAdminAccount,
@@ -55,9 +56,11 @@ interface AuthContextValue {
   requestUserPasswordReset: (email: string) => Promise<void>;
   loginAdminWithCredentials: (username: string, password: string) => Promise<AdminSession>;
   loginSuperAdminWithGoogle: () => Promise<AdminSession>;
+  connectAdminGmail: () => Promise<string>;
   updateCurrentAdminProfile: (params: {
     displayName?: string;
     photoUrl?: string;
+    email?: string;
     newPassword?: string;
   }) => Promise<void>;
   logoutAdmin: () => void;
@@ -253,29 +256,77 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const email = (cred.user.email || '').toLowerCase();
-      if (email !== SUPER_ADMIN_EMAIL) {
-        throw new Error('This Gmail account does not have Super Admin access.');
-      }
       const superProfile = await getSuperAdminProfile();
-      const session: AdminSession = {
-        id: cred.user.uid,
-        username: email,
-        displayName: superProfile.displayName || cred.user.displayName || 'Super Admin',
-        photoUrl: superProfile.photoUrl || cred.user.photoURL || '',
-        email,
-        role: 'super_admin',
-        permissions: ALL_SUPER_ADMIN_PERMISSIONS,
-      };
-      persistAdminSession(session);
-      return session;
+
+      // 1. Super Admin Gmail match
+      if (
+        email === SUPER_ADMIN_EMAIL ||
+        email === superProfile.email.toLowerCase()
+      ) {
+        const session: AdminSession = {
+          id: 'super_admin_primary',
+          username: email,
+          displayName: superProfile.displayName || cred.user.displayName || 'Super Admin',
+          photoUrl: superProfile.photoUrl || cred.user.photoURL || '',
+          email,
+          role: 'super_admin',
+          permissions: ALL_SUPER_ADMIN_PERMISSIONS,
+        };
+        persistAdminSession(session);
+        return session;
+      }
+
+      // 2. Common Admin connected Gmail match
+      const matchedAdmin = await findAdminByEmailOrUsername(email);
+      if (matchedAdmin && matchedAdmin.active) {
+        const session: AdminSession = {
+          id: matchedAdmin.id,
+          username: matchedAdmin.username,
+          displayName: matchedAdmin.displayName,
+          photoUrl: matchedAdmin.photoUrl || cred.user.photoURL || '',
+          email,
+          role: matchedAdmin.role,
+          permissions:
+            matchedAdmin.role === 'super_admin'
+              ? ALL_SUPER_ADMIN_PERMISSIONS
+              : matchedAdmin.permissions,
+        };
+        persistAdminSession(session);
+        return session;
+      }
+
+      throw new Error('This Gmail account is not connected to an active Admin account.');
     } catch (err) {
       throw new Error(toSafeErrorMessage(err, 'Connection error. Unable to sign in.'));
+    }
+  };
+
+  const connectAdminGmail = async (): Promise<string> => {
+    if (!auth || !adminSession) {
+      throw new Error('Connection error. Please try again.');
+    }
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const email = (cred.user.email || '').toLowerCase();
+      if (!email) throw new Error('Could not read Gmail address.');
+
+      if (adminSession.role === 'super_admin') {
+        const updated = await updateSuperAdminProfile({ email });
+        persistAdminSession({ ...adminSession, email: updated.email });
+      } else {
+        await updateAdminAccount(adminSession.id, { email });
+        persistAdminSession({ ...adminSession, email });
+      }
+      return email;
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error while connecting Gmail.'));
     }
   };
 
   const updateCurrentAdminProfile = async (params: {
     displayName?: string;
     photoUrl?: string;
+    email?: string;
     newPassword?: string;
   }): Promise<void> => {
     if (!adminSession) return;
@@ -285,6 +336,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           {
             ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
             ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+            ...(params.email !== undefined ? { email: params.email.trim().toLowerCase() } : {}),
           },
           params.newPassword
         );
@@ -292,6 +344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ...adminSession,
           displayName: updated.displayName,
           photoUrl: updated.photoUrl,
+          email: updated.email,
         });
       } else {
         await updateAdminAccount(
@@ -299,6 +352,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           {
             ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
             ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+            ...(params.email !== undefined ? { email: params.email.trim().toLowerCase() } : {}),
           },
           params.newPassword
         );
@@ -306,6 +360,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ...adminSession,
           ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
           ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+          ...(params.email !== undefined ? { email: params.email.trim().toLowerCase() } : {}),
         });
       }
     } catch (err) {
@@ -337,6 +392,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requestUserPasswordReset,
         loginAdminWithCredentials,
         loginSuperAdminWithGoogle,
+        connectAdminGmail,
         updateCurrentAdminProfile,
         logoutAdmin,
         hasPermission,

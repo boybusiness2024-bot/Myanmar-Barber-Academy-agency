@@ -263,7 +263,7 @@ export function AdminLoginPage() {
               <div className="my-6 flex items-center gap-3">
                 <div className="h-px flex-1 bg-neutral-200" />
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Or Super Admin
+                  Or Connect with Gmail
                 </span>
                 <div className="h-px flex-1 bg-neutral-200" />
               </div>
@@ -284,7 +284,7 @@ export function AdminLoginPage() {
                     />
                   </svg>
                 )}
-                <span>Sign In with Super Admin Gmail</span>
+                <span>Sign In with Gmail (Admin &amp; Super Admin)</span>
               </button>
             </>
           ) : !resetTarget ? (

@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
-import { Camera, CheckCircle2, KeyRound, Loader2, Save, User as UserIcon } from 'lucide-react';
+import {
+  Camera,
+  CheckCircle2,
+  KeyRound,
+  Link2,
+  Loader2,
+  Mail,
+  Save,
+  User as UserIcon,
+} from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { uploadFileToR2 } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 
 export function AdminProfileTab() {
-  const { adminSession, updateCurrentAdminProfile } = useAuth();
+  const { adminSession, updateCurrentAdminProfile, connectAdminGmail } = useAuth();
   const [displayName, setDisplayName] = useState(adminSession?.displayName || '');
   const [photoPreview, setPhotoPreview] = useState(adminSession?.photoUrl || '');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -14,11 +23,26 @@ export function AdminProfileTab() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [connectingGmail, setConnectingGmail] = useState(false);
   const [savingPass, setSavingPass] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   if (!adminSession) return null;
+
+  const handleConnectGmail = async () => {
+    setError('');
+    setNotice('');
+    setConnectingGmail(true);
+    try {
+      const linkedEmail = await connectAdminGmail();
+      setNotice(`Successfully connected to Gmail (${linkedEmail}). You can now sign in with one click using Gmail.`);
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while connecting Gmail.'));
+    } finally {
+      setConnectingGmail(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,6 +176,49 @@ export function AdminProfileTab() {
           <span>Save Profile</span>
         </button>
       </form>
+
+      {/* Connect to Gmail Card (for both Common Admin & Super Admin) */}
+      <div className="card-elevated rounded-2xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-black" />
+              <h3 className="text-sm font-bold text-black">Connect to Gmail</h3>
+              {adminSession.email ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Connected
+                </span>
+              ) : (
+                <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-neutral-600">
+                  Not Connected
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-neutral-500">
+              {adminSession.email
+                ? `Connected Gmail: ${adminSession.email} — You can sign in directly with Gmail and recover forgotten passwords.`
+                : 'Connect your Gmail account for one-click Admin sign-in and password recovery.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleConnectGmail}
+            disabled={connectingGmail}
+            className="inline-flex items-center gap-2 rounded-full border border-black bg-white px-5 py-2.5 text-xs font-semibold text-black hover:bg-black hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {connectingGmail ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Link2 className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {adminSession.email ? 'Change Connected Gmail' : 'Connect to Gmail'}
+            </span>
+          </button>
+        </div>
+      </div>
 
       {/* Change Password */}
       <form onSubmit={handleChangePassword} className="card-elevated rounded-2xl p-6 space-y-4">
