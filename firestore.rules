@@ -10,9 +10,20 @@ service cloud.firestore {
     // Collection: settings
     // Document ID: site
     // Fields:
-    //   - logoUrl: string (optional, empty string or http(s) URL, max 2048 chars)
+    //   - logoUrl: string (optional, empty string or http(s) / /api/file?... URL, max 2048 chars)
     //   - brandTitle: string (optional, 1..150 chars)
     //   - brandSubtitle: string (optional, 0..250 chars)
+    //   - termsTitle: string (optional, 0..200 chars)
+    //   - termsText: string (optional, 0..20000 chars)
+    //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
+    //
+    // Collection: settings
+    // Document ID: superAdmin
+    // Fields:
+    //   - email: string (required, valid email, max 254 chars)
+    //   - displayName: string (required, 1..120 chars)
+    //   - photoUrl: string (required, empty string or http(s) / /api/file?... URL, max 2048 chars)
+    //   - passwordHash: string (required, 32..256 chars)
     //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
     //
     // Collection: settings
@@ -27,7 +38,9 @@ service cloud.firestore {
     //   - uid: string (required, matches {uid} & request.auth.uid, immutable)
     //   - email: string (required, valid email, max 254 chars, immutable)
     //   - displayName: string (required, 1..120 chars)
-    //   - photoUrl: string (required, empty string or http(s) URL, max 2048 chars)
+    //   - photoUrl: string (required, empty string or http(s) / /api/file?... URL, max 2048 chars)
+    //   - banned: bool (optional; admin-only)
+    //   - banReason: string (optional, 0..500 chars; admin-only)
     //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
     //
     // Collection: applications
@@ -36,20 +49,24 @@ service cloud.firestore {
     //   - id: string (required, matches {uid}, immutable)
     //   - uid: string (required, matches {uid} & request.auth.uid, immutable)
     //   - email: string (required, valid email, matches auth token email on create, max 254 chars, immutable)
-    //   - applicantName: string (required, 1..150 chars, immutable)
-    //   - phone: string (required, 1..40 chars, immutable)
-    //   - profilePhotoUrl: string (required, valid http(s) URL, max 2048 chars; owner may update ONLY this field)
-    //   - answers: map (required, max 50 keys, immutable)
+    //   - applicantName: string (required, 1..150 chars; admin-editable)
+    //   - phone: string (required, 1..40 chars; admin-editable)
+    //   - profilePhotoUrl: string (required, valid http(s) or /api/file?... URL, max 2048 chars; owner may update ONLY this field)
+    //   - answers: map (required, max 50 keys; admin-editable)
     //   - answerLabels: map (required, max 50 keys, immutable)
     //   - answerTypes: map (optional, max 50 keys, immutable)
-    //   - status: string (required, enum: pending|approved|interview|placed|rejected; must be 'pending' on create)
+    //   - status: string (required, enum: pending|cv_accepted|approved|interview|hired|placed|rejected; must be 'pending' on create)
     //   - grade: null | string (required, null or enum: A|B|C; must be null on create)
     //   - submittedAt: string (required, ISO 8601 date string, max 64 chars, immutable)
     //   - approvedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
     //   - approvalEmailSent: bool (optional; admin-only)
     //   - interview: map (optional, validated InterviewInfo map; admin-only)
+    //   - interviewEmailSent: bool (optional; admin-only)
     //   - placedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
     //   - placedCompany: string (optional, 1..200 chars; admin-only)
+    //   - hiredEmailSent: bool (optional; admin-only)
+    //   - banned: bool (optional; admin-only)
+    //   - banReason: string (optional, 0..500 chars; admin-only)
     //
     // Collection: admins
     // Document ID: {adminId}
@@ -58,6 +75,7 @@ service cloud.firestore {
     //   - username: string (required, 3..64 chars, lowercase alphanumeric/._-)
     //   - passwordHash: string (required, 32..256 chars)
     //   - displayName: string (required, 1..120 chars)
+    //   - photoUrl: string (optional, empty string or http(s) / /api/file?... URL, max 2048 chars)
     //   - email: string (optional, valid email, max 254 chars)
     //   - role: string (required, enum: super_admin|admin)
     //   - permissions: list (required, max 15 items, subset of allowed AdminPermission strings)
@@ -75,8 +93,8 @@ service cloud.firestore {
     //    collection (stored in sessionStorage without a Firebase Auth
     //    session). Because Firestore Security Rules CANNOT safely trust
     //    unauthenticated requests or client-side sessionStorage, `admins`
-    //    is intentionally NOT publicly readable (preventing passwordHash
-    //    and admin metadata exposure).
+    //    and `settings/superAdmin` are intentionally NOT publicly readable
+    //    (preventing passwordHash and admin metadata exposure).
     // 3. To enable appointed Admins in production securely:
     //    - Move `verifyAdminCredentials` to a Cloudflare Worker or Cloud
     //      Function using Firebase Admin SDK to verify username/password
@@ -84,8 +102,9 @@ service cloud.firestore {
     //        { admin: true, role: 'admin', permissions: [...] }
     //    - Call `signInWithCustomToken(auth, token)` on the client.
     //    - Alternatively, link each appointed Admin's Firebase Auth UID as
-    //      their `admins/{uid}` document ID; `isAdminDocActive()` below
-    //      will automatically grant them Admin access while `active == true`.
+    //      their `admins/{uid}` document ID; `isAdminDocActive()` and
+    //      `hasAdminPermission()` below will automatically grant them
+    //      Admin access while `active == true`.
     // ===============================================================
 
 
@@ -150,6 +169,19 @@ service cloud.firestore {
         isAdminDocActive();
     }
 
+    // Granular Admin permission check (Super Admin, Custom Claim permissions, or active admins/{uid})
+    function hasAdminPermission(perm) {
+      return isSuperAdmin() ||
+        (isAuthenticated() && (
+          ('permissions' in request.auth.token &&
+           request.auth.token.permissions is list &&
+           perm in request.auth.token.permissions) ||
+          (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+           get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
+           perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions)
+        ));
+    }
+
     // Validate required fields exist
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
@@ -170,14 +202,16 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // Validate HTTP(S) URL format and length
+    // Validate HTTP(S) or relative /api/file?... URL format and length
     function isValidUrl(url) {
       return url is string &&
         url.size() <= 2048 &&
-        (url.matches('^https://.*') || url.matches('^http://.*'));
+        (url.matches('^https://.*') ||
+         url.matches('^http://.*') ||
+         url.matches('^/api/file\\?.*'));
     }
 
-    // Validate empty string or valid HTTP(S) URL
+    // Validate empty string or valid URL
     function isValidOptionalUrl(url) {
       return url is string && (url == '' || isValidUrl(url));
     }
@@ -212,12 +246,31 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidSiteSettings(data) {
-      return hasOnlyAllowedFields(['logoUrl', 'brandTitle', 'brandSubtitle', 'updatedAt']) &&
+      return hasOnlyAllowedFields([
+          'logoUrl', 'brandTitle', 'brandSubtitle',
+          'termsTitle', 'termsText', 'updatedAt'
+        ]) &&
         hasRequiredFields(['updatedAt']) &&
         isValidDateString(data.updatedAt) &&
         (!('logoUrl' in data) || isValidOptionalUrl(data.logoUrl)) &&
         (!('brandTitle' in data) || isStringInRange(data.brandTitle, 1, 150)) &&
-        (!('brandSubtitle' in data) || isStringInRange(data.brandSubtitle, 0, 250));
+        (!('brandSubtitle' in data) || isStringInRange(data.brandSubtitle, 0, 250)) &&
+        (!('termsTitle' in data) || isStringInRange(data.termsTitle, 0, 200)) &&
+        (!('termsText' in data) || isStringInRange(data.termsText, 0, 20000));
+    }
+
+    function isValidSuperAdminProfile(data) {
+      return hasOnlyAllowedFields([
+          'email', 'displayName', 'photoUrl', 'passwordHash', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'email', 'displayName', 'photoUrl', 'passwordHash', 'updatedAt'
+        ]) &&
+        isValidEmail(data.email) &&
+        isStringInRange(data.displayName, 1, 120) &&
+        isValidOptionalUrl(data.photoUrl) &&
+        isStringInRange(data.passwordHash, 32, 256) &&
+        isValidDateString(data.updatedAt);
     }
 
     function isValidFormSchema(data) {
@@ -228,12 +281,17 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data, uid) {
-      return hasOnlyAllowedFields(['uid', 'email', 'displayName', 'photoUrl', 'updatedAt']) &&
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'displayName', 'photoUrl',
+          'banned', 'banReason', 'updatedAt'
+        ]) &&
         hasRequiredFields(['uid', 'email', 'displayName', 'photoUrl', 'updatedAt']) &&
         data.uid is string && data.uid == uid &&
         isValidEmail(data.email) &&
         isStringInRange(data.displayName, 1, 120) &&
         isValidOptionalUrl(data.photoUrl) &&
+        (!('banned' in data) || data.banned is bool) &&
+        (!('banReason' in data) || isStringInRange(data.banReason, 0, 500)) &&
         isValidDateString(data.updatedAt);
     }
 
@@ -262,7 +320,10 @@ service cloud.firestore {
           'id', 'uid', 'email', 'applicantName', 'phone', 'profilePhotoUrl',
           'answers', 'answerLabels', 'answerTypes',
           'status', 'grade', 'submittedAt',
-          'approvedAt', 'approvalEmailSent', 'interview', 'placedAt', 'placedCompany'
+          'approvedAt', 'approvalEmailSent',
+          'interview', 'interviewEmailSent',
+          'placedAt', 'placedCompany', 'hiredEmailSent',
+          'banned', 'banReason'
         ]) &&
         hasRequiredFields([
           'id', 'uid', 'email', 'applicantName', 'phone', 'profilePhotoUrl',
@@ -277,25 +338,32 @@ service cloud.firestore {
         data.answers is map && data.answers.size() <= 50 &&
         data.answerLabels is map && data.answerLabels.size() <= 50 &&
         (!('answerTypes' in data) || (data.answerTypes is map && data.answerTypes.size() <= 50)) &&
-        data.status in ['pending', 'approved', 'interview', 'placed', 'rejected'] &&
+        data.status in [
+          'pending', 'cv_accepted', 'approved', 'interview',
+          'hired', 'placed', 'rejected'
+        ] &&
         (data.grade == null || data.grade in ['A', 'B', 'C']) &&
         isValidDateString(data.submittedAt) &&
         (!('approvedAt' in data) || isValidDateString(data.approvedAt)) &&
         (!('approvalEmailSent' in data) || data.approvalEmailSent is bool) &&
         (!('interview' in data) || isValidInterview(data.interview)) &&
+        (!('interviewEmailSent' in data) || data.interviewEmailSent is bool) &&
         (!('placedAt' in data) || isValidDateString(data.placedAt)) &&
-        (!('placedCompany' in data) || isStringInRange(data.placedCompany, 1, 200));
+        (!('placedCompany' in data) || isStringInRange(data.placedCompany, 1, 200)) &&
+        (!('hiredEmailSent' in data) || data.hiredEmailSent is bool) &&
+        (!('banned' in data) || data.banned is bool) &&
+        (!('banReason' in data) || isStringInRange(data.banReason, 0, 500));
     }
 
     function isValidAdminAccount(data, adminId) {
       let allowedPerms = [
-        'manage_logo', 'manage_form_fields', 'view_applications',
-        'approve_applications', 'grade_applicants', 'manage_interviews',
-        'view_analytics', 'manage_admins'
+        'view_applications', 'accept_cv', 'manage_interviews', 'manage_hiring',
+        'grade_applicants', 'edit_users', 'ban_users', 'delete_users',
+        'manage_form_fields', 'manage_logo', 'view_analytics', 'manage_admins'
       ];
       return hasOnlyAllowedFields([
-          'id', 'username', 'passwordHash', 'displayName', 'email',
-          'role', 'permissions', 'active', 'createdAt', 'createdBy'
+          'id', 'username', 'passwordHash', 'displayName', 'photoUrl',
+          'email', 'role', 'permissions', 'active', 'createdAt', 'createdBy'
         ]) &&
         hasRequiredFields([
           'id', 'username', 'passwordHash', 'displayName',
@@ -306,6 +374,7 @@ service cloud.firestore {
         data.username.matches('^[a-z0-9._-]+$') &&
         isStringInRange(data.passwordHash, 32, 256) &&
         isStringInRange(data.displayName, 1, 120) &&
+        (!('photoUrl' in data) || data.photoUrl == null || isValidOptionalUrl(data.photoUrl)) &&
         (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
         data.role in ['super_admin', 'admin'] &&
         isValidList(data.permissions, 15) &&
@@ -320,21 +389,28 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // 1. Public Site Settings (explicitly public for landing page logo & branding)
+    // 1. Public Site Settings (explicitly public for landing page logo, branding & terms)
     match /settings/site {
       allow read: if true;
       allow create, update: if isAdmin() && isValidSiteSettings(request.resource.data);
       allow delete: if false;
     }
 
-    // 2. Public Dynamic Form Schema (explicitly public for /apply form rendering)
+    // 2. Super Admin Profile (contains passwordHash & email — strictly Super Admin only)
+    match /settings/superAdmin {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidSuperAdminProfile(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 3. Public Dynamic Form Schema (explicitly public for /apply form rendering)
     match /settings/formSchema {
       allow read: if true;
       allow create, update: if isAdmin() && isValidFormSchema(request.resource.data);
       allow delete: if false;
     }
 
-    // 3. User Profiles (PII protected: owner or admin only; no blanket authenticated read)
+    // 4. User Profiles (PII protected: owner or admin only; no blanket authenticated read)
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create: if isOwner(uid) &&
@@ -342,16 +418,28 @@ service cloud.firestore {
         'email' in request.auth.token &&
         request.auth.token.email is string &&
         request.resource.data.email.lower() == request.auth.token.email.lower() &&
+        !('banned' in request.resource.data) &&
+        !('banReason' in request.resource.data) &&
         isValidUserProfile(request.resource.data, uid);
-      allow update: if isOwner(uid) &&
-        isDocOwner() &&
-        uidNotModified() &&
-        areImmutableFieldsUnchanged(['uid', 'email']) &&
-        isValidUserProfile(request.resource.data, uid);
+      allow update: if (
+          isOwner(uid) &&
+          isDocOwner() &&
+          uidNotModified() &&
+          areImmutableFieldsUnchanged(['uid', 'email', 'banned', 'banReason']) &&
+          isValidUserProfile(request.resource.data, uid)
+        ) || (
+          isAdmin() &&
+          uidNotModified() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'banned', 'banReason', 'updatedAt'
+          ]) &&
+          areImmutableFieldsUnchanged(['uid', 'email', 'displayName', 'photoUrl']) &&
+          isValidUserProfile(request.resource.data, uid)
+        );
       allow delete: if false;
     }
 
-    // 4. Applications (Strictly 1 application per user: doc ID == uid)
+    // 5. Applications (Strictly 1 application per user: doc ID == uid)
     match /applications/{uid} {
       // Applicant can read own application; Admins can read/list all applications
       allow read: if isOwner(uid) || isAdmin();
@@ -365,45 +453,57 @@ service cloud.firestore {
         request.resource.data.status == 'pending' &&
         request.resource.data.grade == null &&
         !('interview' in request.resource.data) &&
+        !('interviewEmailSent' in request.resource.data) &&
         !('approvedAt' in request.resource.data) &&
         !('approvalEmailSent' in request.resource.data) &&
         !('placedAt' in request.resource.data) &&
         !('placedCompany' in request.resource.data) &&
+        !('hiredEmailSent' in request.resource.data) &&
+        !('banned' in request.resource.data) &&
+        !('banReason' in request.resource.data) &&
         isValidApplication(request.resource.data, uid);
 
       // Update:
-      //  - Owner can ONLY update their own profilePhotoUrl
-      //  - Admin/Super Admin can ONLY update review & workflow fields
+      //  - Owner (when not banned) can ONLY update their own profilePhotoUrl
+      //  - Admin/Super Admin can update editable applicant info, 3-stage workflow, grading, and ban fields
       allow update: if (
           isOwner(uid) &&
           isDocOwner() &&
           uidNotModified() &&
+          (!('banned' in resource.data) || resource.data.banned != true) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['profilePhotoUrl']) &&
           areImmutableFieldsUnchanged([
             'id', 'uid', 'email', 'applicantName', 'phone',
             'answers', 'answerLabels', 'answerTypes',
             'status', 'grade', 'submittedAt',
-            'approvedAt', 'approvalEmailSent', 'interview', 'placedAt', 'placedCompany'
+            'approvedAt', 'approvalEmailSent',
+            'interview', 'interviewEmailSent',
+            'placedAt', 'placedCompany', 'hiredEmailSent',
+            'banned', 'banReason'
           ]) &&
           isValidApplication(request.resource.data, uid)
         ) || (
           isAdmin() &&
           uidNotModified() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'grade', 'interview', 'approvedAt',
-            'approvalEmailSent', 'placedAt', 'placedCompany'
+            'applicantName', 'phone', 'answers',
+            'status', 'grade', 'interview',
+            'approvedAt', 'approvalEmailSent', 'interviewEmailSent',
+            'placedAt', 'placedCompany', 'hiredEmailSent',
+            'banned', 'banReason'
           ]) &&
           areImmutableFieldsUnchanged([
-            'id', 'uid', 'email', 'applicantName', 'phone',
-            'profilePhotoUrl', 'answers', 'answerLabels', 'answerTypes', 'submittedAt'
+            'id', 'uid', 'email', 'profilePhotoUrl',
+            'answerLabels', 'answerTypes', 'submittedAt'
           ]) &&
           isValidApplication(request.resource.data, uid)
         );
 
-      allow delete: if isSuperAdmin();
+      // Delete: Super Admin or Admin with explicit 'delete_users' permission
+      allow delete: if hasAdminPermission('delete_users');
     }
 
-    // 5. Admin Accounts & RBAC (Super Admin managed; contains passwordHash — NEVER public)
+    // 6. Admin Accounts & RBAC (Super Admin managed; contains passwordHash — NEVER public)
     match /admins/{adminId} {
       allow read: if isSuperAdmin() || (isAuthenticated() && request.auth.uid == adminId);
       allow create: if isSuperAdmin() && isValidAdminAccount(request.resource.data, adminId);

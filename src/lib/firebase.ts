@@ -1,5 +1,11 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -22,10 +28,7 @@ const firebaseConfig = {
 };
 
 export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey &&
-    firebaseConfig.projectId &&
-    firebaseConfig.apiKey !== 'your_firebase_api_key' &&
-    firebaseConfig.projectId !== 'your_project_id'
+  firebaseConfig.apiKey && firebaseConfig.projectId
 );
 
 export const SUPER_ADMIN_EMAIL = (
@@ -36,11 +39,16 @@ let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
 const googleProvider = new GoogleAuthProvider();
+// Keep login seamless for returning users without forcing re-consent every time
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 if (isFirebaseConfigured) {
   app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
   auth = getAuth(app);
+  // Persist login across tabs, refreshes, and mobile browser restarts
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    // fallback to default persistence silently
+  });
   db = getFirestore(app);
 }
 

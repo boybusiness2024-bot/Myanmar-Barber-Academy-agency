@@ -2,6 +2,9 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updatePassword,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -12,40 +15,51 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../lib/firebase';
 import {
+  getSuperAdminProfile,
   getUserProfile,
+  updateAdminAccount,
+  updateSuperAdminProfile,
   upsertUserProfile,
   verifyAdminCredentials,
 } from '../lib/store';
 import { hashPassword } from '../lib/crypto';
+import { toSafeErrorMessage } from '../lib/errors';
 import type { AdminPermission, AdminSession, UserProfile } from '../types';
 
-const SUPER_ADMIN_PASSWORD_HASH =
-  '59c0e3db8f0a51a67a0f80a337a3e12301d8cc40e50d4a5a346b7f03abfb5b48';
-
-const ALL_SUPER_ADMIN_PERMISSIONS: AdminPermission[] = [
-  'manage_logo',
-  'manage_form_fields',
+export const ALL_SUPER_ADMIN_PERMISSIONS: AdminPermission[] = [
   'view_applications',
-  'approve_applications',
-  'grade_applicants',
+  'accept_cv',
   'manage_interviews',
+  'manage_hiring',
+  'grade_applicants',
+  'edit_users',
+  'ban_users',
+  'delete_users',
+  'manage_form_fields',
+  'manage_logo',
   'view_analytics',
   'manage_admins',
 ];
 
-const ADMIN_SESSION_KEY = 'mba_admin_session';
-const PREVIEW_USER_KEY = 'mba_preview_user';
+const ADMIN_SESSION_KEY = 'mba_admin_session_v2';
 
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   adminSession: AdminSession | null;
   signInWithGoogle: () => Promise<UserProfile>;
-  signInPreviewUser: (email: string, name: string) => Promise<UserProfile>;
+  signInWithEmailPassword: (email: string, password: string) => Promise<UserProfile>;
   logoutUser: () => Promise<void>;
   refreshUserProfile: () => Promise<void>;
+  changeUserPassword: (newPassword: string) => Promise<void>;
+  requestUserPasswordReset: (email: string) => Promise<void>;
   loginAdminWithCredentials: (username: string, password: string) => Promise<AdminSession>;
   loginSuperAdminWithGoogle: () => Promise<AdminSession>;
+  updateCurrentAdminProfile: (params: {
+    displayName?: string;
+    photoUrl?: string;
+    newPassword?: string;
+  }) => Promise<void>;
   logoutAdmin: () => void;
   hasPermission: (perm: AdminPermission) => boolean;
 }
@@ -57,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => {
     try {
-      const raw = sessionStorage.getItem(ADMIN_SESSION_KEY);
+      const raw = localStorage.getItem(ADMIN_SESSION_KEY);
       return raw ? (JSON.parse(raw) as AdminSession) : null;
     } catch {
       return null;
@@ -72,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const created: UserProfile = {
       uid: fbUser.uid,
       email: (fbUser.email || '').toLowerCase(),
-      displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
+      displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Applicant',
       photoUrl: fbUser.photoURL || '',
       updatedAt: new Date().toISOString(),
     };
@@ -84,82 +98,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isFirebaseConfigured && auth) {
       const unsub = onAuthStateChanged(auth, async (fbUser) => {
         if (fbUser) {
-          const profile = await syncFirebaseUser(fbUser);
-          setUser(profile);
+          try {
+            const profile = await syncFirebaseUser(fbUser);
+            setUser(profile);
+          } catch {
+            setUser({
+              uid: fbUser.uid,
+              email: (fbUser.email || '').toLowerCase(),
+              displayName: fbUser.displayName || 'Applicant',
+              photoUrl: fbUser.photoURL || '',
+              updatedAt: new Date().toISOString(),
+            });
+          }
         } else {
           setUser(null);
         }
         setLoading(false);
       });
       return unsub;
-    } else {
-      try {
-        const raw = localStorage.getItem(PREVIEW_USER_KEY);
-        if (raw) {
-          setUser(JSON.parse(raw) as UserProfile);
-        }
-      } catch {
-        // ignore
-      }
-      setLoading(false);
     }
+    setLoading(false);
   }, []);
 
   const signInWithGoogle = async (): Promise<UserProfile> => {
-    if (isFirebaseConfigured && auth) {
+    if (!auth) throw new Error('Connection error. Please try again later.');
+    try {
       const cred = await signInWithPopup(auth, googleProvider);
       const profile = await syncFirebaseUser(cred.user);
       setUser(profile);
       return profile;
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error. Unable to sign in.'));
     }
-    throw new Error('FIREBASE_NOT_CONFIGURED');
   };
 
-  const signInPreviewUser = async (
+  const signInWithEmailPassword = async (
     email: string,
-    name: string
+    password: string
   ): Promise<UserProfile> => {
-    const normalized = email.trim().toLowerCase();
-    const uid = `preview_${btoa(normalized).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
-    const existing = await getUserProfile(uid);
-    const profile: UserProfile = existing || {
-      uid,
-      email: normalized,
-      displayName: name.trim() || normalized.split('@')[0],
-      photoUrl: '',
-      updatedAt: new Date().toISOString(),
-    };
-    await upsertUserProfile(profile);
-    localStorage.setItem(PREVIEW_USER_KEY, JSON.stringify(profile));
-    setUser(profile);
-    return profile;
+    if (!auth) throw new Error('Connection error. Please try again later.');
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const profile = await syncFirebaseUser(cred.user);
+      setUser(profile);
+      return profile;
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Invalid email or password.'));
+    }
   };
 
   const logoutUser = async (): Promise<void> => {
-    if (isFirebaseConfigured && auth) {
-      await signOut(auth);
+    try {
+      if (auth) await signOut(auth);
+      setUser(null);
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error while signing out.'));
     }
-    localStorage.removeItem(PREVIEW_USER_KEY);
-    setUser(null);
   };
 
   const refreshUserProfile = async (): Promise<void> => {
     if (!user) return;
     const latest = await getUserProfile(user.uid);
-    if (latest) {
-      setUser(latest);
-      if (!isFirebaseConfigured) {
-        localStorage.setItem(PREVIEW_USER_KEY, JSON.stringify(latest));
-      }
+    if (latest) setUser(latest);
+  };
+
+  const changeUserPassword = async (newPassword: string): Promise<void> => {
+    if (!auth || !auth.currentUser) {
+      throw new Error('Please sign in again to update your password.');
+    }
+    if (newPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+    try {
+      await updatePassword(auth.currentUser, newPassword);
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Could not update password. Please try again.'));
+    }
+  };
+
+  const requestUserPasswordReset = async (email: string): Promise<void> => {
+    if (!auth) throw new Error('Connection error. Please try again.');
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Unable to send password reset email.'));
     }
   };
 
   const persistAdminSession = (session: AdminSession | null) => {
     setAdminSession(session);
     if (session) {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+      localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
     } else {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      localStorage.removeItem(ADMIN_SESSION_KEY);
     }
   };
 
@@ -167,77 +198,119 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     username: string,
     password: string
   ): Promise<AdminSession> => {
-    const cleanUser = username.trim().toLowerCase();
-    const inputHash = await hashPassword(password);
+    try {
+      const cleanUser = username.trim().toLowerCase();
+      const inputHash = await hashPassword(password);
 
-    // Super Admin credentials login (Email or "superadmin" + Super Admin password)
-    if (
-      (cleanUser === SUPER_ADMIN_EMAIL || cleanUser === 'superadmin') &&
-      inputHash === SUPER_ADMIN_PASSWORD_HASH
-    ) {
+      // 1. Check Super Admin profile
+      const superProfile = await getSuperAdminProfile();
+      if (
+        (cleanUser === SUPER_ADMIN_EMAIL ||
+          cleanUser === superProfile.email.toLowerCase() ||
+          cleanUser === 'superadmin') &&
+        inputHash === superProfile.passwordHash
+      ) {
+        const session: AdminSession = {
+          id: 'super_admin_primary',
+          username: superProfile.email,
+          displayName: superProfile.displayName || 'Super Admin',
+          photoUrl: superProfile.photoUrl || '',
+          email: superProfile.email,
+          role: 'super_admin',
+          permissions: ALL_SUPER_ADMIN_PERMISSIONS,
+        };
+        persistAdminSession(session);
+        return session;
+      }
+
+      // 2. Check appointed Admin accounts
+      const account = await verifyAdminCredentials(username, password);
+      if (!account) {
+        throw new Error('Invalid username or password.');
+      }
+
       const session: AdminSession = {
-        id: 'super_admin_primary',
-        username: SUPER_ADMIN_EMAIL,
-        displayName: 'Super Admin',
-        email: SUPER_ADMIN_EMAIL,
-        role: 'super_admin',
-        permissions: ALL_SUPER_ADMIN_PERMISSIONS,
+        id: account.id,
+        username: account.username,
+        displayName: account.displayName,
+        photoUrl: account.photoUrl || '',
+        email: account.email,
+        role: account.role,
+        permissions:
+          account.role === 'super_admin'
+            ? ALL_SUPER_ADMIN_PERMISSIONS
+            : account.permissions,
       };
       persistAdminSession(session);
       return session;
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error. Unable to sign in.'));
     }
-
-    const account = await verifyAdminCredentials(username, password);
-    if (!account) {
-      throw new Error('Username သို့မဟုတ် Password မှားယွင်းနေပါသည်။');
-    }
-    const session: AdminSession = {
-      id: account.id,
-      username: account.username,
-      displayName: account.displayName,
-      email: account.email,
-      role: account.role,
-      permissions:
-        account.role === 'super_admin'
-          ? ALL_SUPER_ADMIN_PERMISSIONS
-          : account.permissions,
-    };
-    persistAdminSession(session);
-    return session;
   };
 
   const loginSuperAdminWithGoogle = async (): Promise<AdminSession> => {
-    if (isFirebaseConfigured && auth) {
+    if (!auth) throw new Error('Connection error. Please try again.');
+    try {
       const cred = await signInWithPopup(auth, googleProvider);
       const email = (cred.user.email || '').toLowerCase();
       if (email !== SUPER_ADMIN_EMAIL) {
-        throw new Error(
-          `ဤ Gmail (${email}) သည် Super Admin အကောင့် မဟုတ်ပါ။`
-        );
+        throw new Error('This Gmail account does not have Super Admin access.');
       }
+      const superProfile = await getSuperAdminProfile();
       const session: AdminSession = {
         id: cred.user.uid,
-        username: 'superadmin',
-        displayName: cred.user.displayName || 'Super Admin',
+        username: email,
+        displayName: superProfile.displayName || cred.user.displayName || 'Super Admin',
+        photoUrl: superProfile.photoUrl || cred.user.photoURL || '',
         email,
         role: 'super_admin',
         permissions: ALL_SUPER_ADMIN_PERMISSIONS,
       };
       persistAdminSession(session);
       return session;
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error. Unable to sign in.'));
     }
+  };
 
-    // Local preview Super Admin login
-    const session: AdminSession = {
-      id: 'preview_super_admin',
-      username: 'superadmin',
-      displayName: 'Super Admin (Preview)',
-      email: SUPER_ADMIN_EMAIL,
-      role: 'super_admin',
-      permissions: ALL_SUPER_ADMIN_PERMISSIONS,
-    };
-    persistAdminSession(session);
-    return session;
+  const updateCurrentAdminProfile = async (params: {
+    displayName?: string;
+    photoUrl?: string;
+    newPassword?: string;
+  }): Promise<void> => {
+    if (!adminSession) return;
+    try {
+      if (adminSession.role === 'super_admin') {
+        const updated = await updateSuperAdminProfile(
+          {
+            ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
+            ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+          },
+          params.newPassword
+        );
+        persistAdminSession({
+          ...adminSession,
+          displayName: updated.displayName,
+          photoUrl: updated.photoUrl,
+        });
+      } else {
+        await updateAdminAccount(
+          adminSession.id,
+          {
+            ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
+            ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+          },
+          params.newPassword
+        );
+        persistAdminSession({
+          ...adminSession,
+          ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
+          ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+        });
+      }
+    } catch (err) {
+      throw new Error(toSafeErrorMessage(err, 'Connection error while saving profile.'));
+    }
   };
 
   const logoutAdmin = () => {
@@ -257,11 +330,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         adminSession,
         signInWithGoogle,
-        signInPreviewUser,
+        signInWithEmailPassword,
         logoutUser,
         refreshUserProfile,
+        changeUserPassword,
+        requestUserPasswordReset,
         loginAdminWithCredentials,
         loginSuperAdminWithGoogle,
+        updateCurrentAdminProfile,
         logoutAdmin,
         hasPermission,
       }}

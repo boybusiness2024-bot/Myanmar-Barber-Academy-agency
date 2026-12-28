@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Loader2, Shield, Trash2, UserPlus } from 'lucide-react';
+import {
+  Check,
+  KeyRound,
+  Loader2,
+  Shield,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { generateId } from '../../lib/crypto';
+import { toSafeErrorMessage } from '../../lib/errors';
 import {
   createAdminAccount,
   deleteAdminAccount,
@@ -23,9 +31,14 @@ export function AdminsRbacTab() {
   const [email, setEmail] = useState('');
   const [selectedPerms, setSelectedPerms] = useState<AdminPermission[]>([
     'view_applications',
-    'approve_applications',
+    'accept_cv',
+    'manage_interviews',
+    'grade_applicants',
   ]);
+
   const [creating, setCreating] = useState(false);
+  const [resetId, setResetId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -39,12 +52,24 @@ export function AdminsRbacTab() {
     );
   };
 
+  const selectAllCreatePerms = () => {
+    setSelectedPerms(ALL_ADMIN_PERMISSIONS.map((p) => p.key));
+  };
+
+  const clearAllCreatePerms = () => {
+    setSelectedPerms([]);
+  };
+
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setNotice('');
     if (!username.trim() || !password.trim() || !displayName.trim()) {
-      setError('Username, Password နှင့် အမည်တို့ကို ပြည့်စုံစွာ ဖြည့်ပါ။');
+      setError('Please fill in Display Name, Username, and Password.');
+      return;
+    }
+    if (password.trim().length < 6) {
+      setError('Password must be at least 6 characters.');
       return;
     }
     setCreating(true);
@@ -61,15 +86,15 @@ export function AdminsRbacTab() {
           createdAt: new Date().toISOString(),
           createdBy: adminSession?.email || adminSession?.displayName || 'Super Admin',
         },
-        password
+        password.trim()
       );
       setUsername('');
       setPassword('');
       setDisplayName('');
       setEmail('');
-      setNotice('Admin အကောင့်အသစ် ဖန်တီးပြီး Permission များ သတ်မှတ်ပြီးပါပြီ။');
+      setNotice('New Admin appointed and permissions assigned successfully.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Admin ဖန်တီးမှု မအောင်မြင်ပါ။');
+      setError(toSafeErrorMessage(err, 'Connection error while creating admin.'));
     } finally {
       setCreating(false);
     }
@@ -79,42 +104,88 @@ export function AdminsRbacTab() {
     admin: AdminAccount,
     perm: AdminPermission
   ) => {
-    const nextPerms = admin.permissions.includes(perm)
-      ? admin.permissions.filter((p) => p !== perm)
-      : [...admin.permissions, perm];
-    await updateAdminAccount(admin.id, { permissions: nextPerms });
+    setError('');
+    try {
+      const nextPerms = admin.permissions.includes(perm)
+        ? admin.permissions.filter((p) => p !== perm)
+        : [...admin.permissions, perm];
+      await updateAdminAccount(admin.id, { permissions: nextPerms });
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while updating permissions.'));
+    }
+  };
+
+  const handleGrantAll = async (admin: AdminAccount) => {
+    setError('');
+    try {
+      await updateAdminAccount(admin.id, {
+        permissions: ALL_ADMIN_PERMISSIONS.map((p) => p.key),
+      });
+      setNotice(`Granted all permissions to ${admin.displayName}.`);
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while updating permissions.'));
+    }
   };
 
   const handleToggleActive = async (admin: AdminAccount) => {
-    await updateAdminAccount(admin.id, { active: !admin.active });
+    setError('');
+    try {
+      await updateAdminAccount(admin.id, { active: !admin.active });
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while updating status.'));
+    }
+  };
+
+  const handleResetAdminPassword = async (id: string) => {
+    if (resetPasswordVal.trim().length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    setError('');
+    try {
+      await updateAdminAccount(id, {}, resetPasswordVal.trim());
+      setResetId(null);
+      setResetPasswordVal('');
+      setNotice('Admin password updated successfully.');
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while resetting password.'));
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await deleteAdminAccount(id);
+    setError('');
+    try {
+      await deleteAdminAccount(id);
+      setNotice('Admin account removed.');
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while deleting admin.'));
+    }
   };
 
+  const categories = ['Applicants & Workflow', 'User Controls', 'Configuration'] as const;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in">
       <div>
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-black px-3 py-1 text-[11px] font-semibold text-white">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-black px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
           <Shield className="h-3 w-3" />
-          <span>Super Admin Only</span>
+          <span>Super Admin Control</span>
         </div>
-        <h2 className="mt-2 text-xl font-bold text-black">
-          Admin ခန့်အပ်ခြင်း နှင့် Permission စီမံခန့်ခွဲခြင်း
+        <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-black">
+          Admins & Role Permissions
         </h2>
         <p className="mt-1 text-xs text-neutral-500">
-          Super Admin သည် Full Permission ရှိပြီး အခြား Admin များအား ခန့်အပ်ခြင်းနှင့် လုပ်ပိုင်ခွင့် (Permission) တစ်ခုချင်းစီကို အဖွင့်/အပိတ် သတ်မှတ်ပေးနိုင်ပါသည်။
+          Appoint team admins and assign exact permissions—including CV review, interviews, hiring, editing, banning, and deleting applicants.
         </p>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
           {error}
         </div>
       )}
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
+        <div className="flex items-center gap-2 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-semibold text-black">
           <Check className="h-4 w-4" />
           <span>{notice}</span>
         </div>
@@ -123,29 +194,29 @@ export function AdminsRbacTab() {
       {/* Create New Admin Form */}
       <form
         onSubmit={handleCreateAdmin}
-        className="rounded-2xl border border-neutral-200 bg-white p-6 space-y-5"
+        className="card-elevated space-y-5 rounded-2xl p-6"
       >
         <h3 className="flex items-center gap-2 text-sm font-bold text-black">
           <UserPlus className="h-4 w-4" />
-          <span>Admin အသစ် ခန့်အပ်ရန်</span>
+          <span>Appoint New Admin</span>
         </h3>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
-              Admin အမည် (Display Name) *
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+              Display Name *
             </label>
             <input
               type="text"
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="ဥပမာ - HR Admin 1"
-              className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              placeholder="e.g. HR Manager"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
               Login Username *
             </label>
             <input
@@ -153,12 +224,12 @@ export function AdminsRbacTab() {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="ဥပမာ - hr_admin1"
-              className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              placeholder="e.g. hr_admin"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
               Login Password *
             </label>
             <input
@@ -166,90 +237,117 @@ export function AdminsRbacTab() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              placeholder="Minimum 6 characters"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
-              Gmail (Optional)
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+              Email (for Forgot Password)
             </label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@gmail.com"
-              className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Permission Checkboxes */}
-        <div>
-          <div className="text-xs font-bold text-neutral-700">
-            ပေးအပ်မည့် Permission များ ရွေးချယ်ပါ
+        {/* Grouped Granular Permissions */}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wide text-neutral-700">
+              Assign Permissions ({selectedPerms.length} selected)
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllCreatePerms}
+                className="text-xs font-semibold text-black underline underline-offset-4 cursor-pointer"
+              >
+                Select All
+              </button>
+              <span className="text-neutral-300">|</span>
+              <button
+                type="button"
+                onClick={clearAllCreatePerms}
+                className="text-xs font-medium text-neutral-500 hover:text-black cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
           </div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {ALL_ADMIN_PERMISSIONS.map((p) => {
-              const checked = selectedPerms.includes(p.key);
-              return (
-                <label
-                  key={p.key}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors ${
-                    checked
-                      ? 'border-black bg-neutral-50'
-                      : 'border-neutral-200 bg-white hover:border-neutral-400'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleCreatePerm(p.key)}
-                    className="mt-0.5 h-4 w-4 accent-black"
-                  />
-                  <div>
-                    <div className="text-xs font-semibold text-black">{p.label}</div>
-                    <div className="text-[11px] text-neutral-500">{p.description}</div>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
+
+          {categories.map((cat) => (
+            <div key={cat} className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                {cat}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {ALL_ADMIN_PERMISSIONS.filter((p) => p.category === cat).map((p) => {
+                  const checked = selectedPerms.includes(p.key);
+                  return (
+                    <label
+                      key={p.key}
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                        checked
+                          ? 'border-black bg-neutral-50'
+                          : 'border-neutral-200 bg-white hover:border-neutral-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleCreatePerm(p.key)}
+                        className="mt-0.5 h-4 w-4 accent-black"
+                      />
+                      <div>
+                        <div className="text-xs font-bold text-black">{p.label}</div>
+                        <div className="text-[11px] text-neutral-500">{p.description}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         <button
           type="submit"
           disabled={creating}
-          className="inline-flex items-center gap-2 rounded-full bg-black px-6 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-full bg-black px-6 py-3 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
         >
           {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          <span>Admin ခန့်အပ်မည်</span>
+          <span>Create Admin Account</span>
         </button>
       </form>
 
-      {/* Existing Admins List */}
+      {/* Existing Appointed Admins */}
       <div className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-          ခန့်အပ်ထားသော Admin များ ({admins.length})
+        <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+          Appointed Admins ({admins.length})
         </h3>
 
         {admins.length === 0 ? (
-          <div className="rounded-2xl border border-neutral-200 p-8 text-center text-xs text-neutral-500">
-            အခြား Admin များ မခန့်အပ်ရသေးပါ။
+          <div className="card-elevated rounded-2xl p-8 text-center text-xs text-neutral-500">
+            No additional admins have been appointed yet.
           </div>
         ) : (
           admins.map((adm) => (
             <div
               key={adm.id}
-              className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4"
+              className="card-elevated space-y-4 rounded-2xl p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-black">
                       {adm.displayName}
                     </span>
-                    <span className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
+                    <span className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-semibold text-neutral-600">
                       @{adm.username}
                     </span>
                     <span
@@ -267,26 +365,63 @@ export function AdminsRbacTab() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleGrantAll(adm)}
+                    className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-black hover:border-black cursor-pointer"
+                  >
+                    Grant All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetId(resetId === adm.id ? null : adm.id);
+                      setResetPasswordVal('');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-black hover:border-black cursor-pointer"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    <span>Reset Password</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleToggleActive(adm)}
-                    className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-medium text-black hover:border-black cursor-pointer"
+                    className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-black hover:border-black cursor-pointer"
                   >
-                    {adm.active ? 'ပိတ်ထားမည်' : 'ပြန်ဖွင့်မည်'}
+                    {adm.active ? 'Disable' : 'Enable'}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(adm.id)}
                     className="rounded-full border border-neutral-200 p-1.5 text-neutral-500 hover:border-red-600 hover:text-red-600 cursor-pointer"
-                    title="Admin ဖျက်မည်"
+                    title="Delete Admin"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Live Toggleable Permissions */}
+              {resetId === adm.id && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                  <input
+                    type="password"
+                    value={resetPasswordVal}
+                    onChange={(e) => setResetPasswordVal(e.target.value)}
+                    placeholder="Enter new password (min 6 chars)"
+                    className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleResetAdminPassword(adm.id)}
+                    className="rounded-full bg-black px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Save Password
+                  </button>
+                </div>
+              )}
+
+              {/* Live One-Click Permission Toggles */}
               <div className="flex flex-wrap gap-2 border-t border-neutral-100 pt-3">
                 {ALL_ADMIN_PERMISSIONS.map((p) => {
                   const enabled = adm.permissions.includes(p.key);
@@ -295,7 +430,7 @@ export function AdminsRbacTab() {
                       key={p.key}
                       type="button"
                       onClick={() => handleToggleExistingPerm(adm, p.key)}
-                      className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                         enabled
                           ? 'border-black bg-black text-white'
                           : 'border-neutral-200 bg-white text-neutral-500 hover:border-black hover:text-black'

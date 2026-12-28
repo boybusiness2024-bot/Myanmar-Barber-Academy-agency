@@ -9,11 +9,122 @@ interface Env {
 const ALLOWED_FOLDERS = new Set(['logos', 'profiles', 'attachments']);
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
+interface EmailPayload {
+  type?: 'cv_accepted' | 'interview' | 'hired' | 'password_reset';
+  toEmail?: string;
+  applicantName?: string;
+  interview?: {
+    companyName: string;
+    position: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    notes?: string;
+  };
+  hiredCompany?: string;
+  resetCode?: string;
+}
+
+function buildEmailContent(payload: EmailPayload): { subject: string; html: string } {
+  const name = payload.applicantName?.trim() || 'Applicant';
+  const type = payload.type || 'cv_accepted';
+
+  if (type === 'interview' && payload.interview) {
+    const iv = payload.interview;
+    return {
+      subject: `Interview Scheduled — ${iv.companyName} | Myanmar Barber Academy`,
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">You Have an Interview Scheduled</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 20px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Great news! Your application has progressed to <strong>Stage 2: Interview</strong>. Please review your exact interview details below:
+          </p>
+          <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 18px 20px; margin-bottom: 20px;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+              <tr><td style="padding: 6px 0; color: #737373; width: 140px;">Shop / Company:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${iv.companyName}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Position:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${iv.position}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Date:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${iv.date}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Time:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${iv.startTime} – ${iv.endTime}</td></tr>
+              ${iv.notes ? `<tr><td style="padding: 6px 0; color: #737373; vertical-align: top;">Location / Notes:</td><td style="padding: 6px 0; color: #262626;">${iv.notes}</td></tr>` : ''}
+            </table>
+          </div>
+          <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
+            You can also view these details anytime inside your private Account Profile on the Myanmar Barber Academy portal.
+          </p>
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'hired') {
+    const company = payload.hiredCompany || 'our partner barbershop';
+    return {
+      subject: 'Congratulations! Job Placement Confirmed | Myanmar Barber Academy',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Congratulations — You Are Hired!</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 18px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Congratulations on passing your interview! Your job placement at <strong>${company}</strong> has been confirmed (Stage 3 Complete).
+          </p>
+          <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
+            Log in to your Account Profile to view your placement status. We wish you great success in your new role!
+          </p>
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'password_reset') {
+    return {
+      subject: 'Password Reset Verification Code | Myanmar Barber Academy',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 520px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 14px 0; font-size: 20px; color: #0a0a0a;">Password Reset Code</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 18px 0;">
+            Use the verification code below to reset your password:
+          </p>
+          <div style="background: #0a0a0a; color: #ffffff; font-size: 28px; font-weight: 800; letter-spacing: 0.25em; text-align: center; padding: 16px; border-radius: 10px; margin-bottom: 18px;">
+            ${payload.resetCode || '------'}
+          </div>
+          <p style="font-size: 12px; color: #737373; margin: 0;">
+            If you did not request a password reset, you can safely ignore this email.
+          </p>
+        </div>
+      `,
+    };
+  }
+
+  // Default: Stage 1 CV Accepted
+  return {
+    subject: 'Your CV Form Has Been Accepted | Myanmar Barber Academy',
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+        <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">CV Application Accepted</h2>
+        <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 18px 0;">
+          Hello <strong>${name}</strong>,
+        </p>
+        <div style="background: #fafafa; border-left: 4px solid #0a0a0a; padding: 16px 18px; border-radius: 8px; margin-bottom: 18px; font-size: 15px; font-weight: 600; color: #0a0a0a;">
+          Your CV form has been reviewed and accepted by the Admin team (Stage 1 Complete).
+        </div>
+        <p style="font-size: 13px; line-height: 1.6; color: #525252; margin: 0;">
+          We will notify you by email and inside your personal Account Profile as soon as an interview is scheduled with a partner barbershop.
+        </p>
+      </div>
+    `,
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // 1. Upload image / file to Cloudflare R2
+    // 1. Media Upload Endpoint
     if (url.pathname === '/api/upload' && request.method === 'POST') {
       try {
         const formData = await request.formData();
@@ -22,22 +133,19 @@ export default {
         const folder = ALLOWED_FOLDERS.has(folderRaw) ? folderRaw : 'attachments';
 
         if (!(file instanceof File)) {
-          return Response.json(
-            { error: 'No file provided in form data.' },
-            { status: 400 }
-          );
+          return Response.json({ error: 'No file selected.' }, { status: 400 });
         }
 
         if (file.size > MAX_FILE_SIZE_BYTES) {
           return Response.json(
-            { error: 'File exceeds maximum allowed size of 10MB.' },
+            { error: 'File exceeds the 10MB maximum limit.' },
             { status: 413 }
           );
         }
 
         if (!env.MBA_BUCKET) {
           return Response.json(
-            { error: 'Cloudflare R2 bucket binding (MBA_BUCKET) is not configured yet.' },
+            { error: 'Media storage is temporarily unavailable.' },
             { status: 500 }
           );
         }
@@ -57,21 +165,19 @@ export default {
           : `/api/file?key=${encodeURIComponent(key)}`;
 
         return Response.json({ url: publicUrl, key });
-      } catch (err) {
+      } catch {
         return Response.json(
-          { error: err instanceof Error ? err.message : 'Failed to upload file to R2' },
+          { error: 'Connection error while uploading file. Please try again.' },
           { status: 500 }
         );
       }
     }
 
-    // 2. Serve R2 file via Worker proxy (when R2_PUBLIC_URL is not set)
+    // 2. Media File Proxy
     if (url.pathname === '/api/file' && request.method === 'GET') {
       const key = url.searchParams.get('key');
-      if (!key) return new Response('Missing key', { status: 400 });
-      if (!env.MBA_BUCKET) {
-        return new Response('R2 bucket not configured', { status: 500 });
-      }
+      if (!key) return new Response('Not found', { status: 400 });
+      if (!env.MBA_BUCKET) return new Response('Unavailable', { status: 500 });
 
       const object = await env.MBA_BUCKET.get(key);
       if (!object) return new Response('Not found', { status: 404 });
@@ -83,15 +189,11 @@ export default {
       return new Response(object.body, { headers });
     }
 
-    // 3. Send Approval Email via Resend API
+    // 3. Email Notification Endpoint (CV Accepted, Interview Details, Hired, Password Reset)
     if (url.pathname === '/api/send-email' && request.method === 'POST') {
       try {
-        const body = (await request.json()) as {
-          toEmail?: string;
-          applicantName?: string;
-        };
+        const body = (await request.json()) as EmailPayload;
         const toEmail = body.toEmail?.trim();
-        const applicantName = body.applicantName?.trim() || 'လျှောက်ထားသူ';
 
         if (!toEmail) {
           return Response.json({ error: 'Missing recipient email.' }, { status: 400 });
@@ -99,13 +201,14 @@ export default {
 
         if (!env.RESEND_API_KEY) {
           return Response.json(
-            { error: 'RESEND_API_KEY is not configured in Cloudflare environment variables.' },
+            { error: 'Email service is temporarily unavailable.' },
             { status: 500 }
           );
         }
 
         const fromAddress =
           env.EMAIL_FROM || 'Myanmar Barber Academy <onboarding@resend.dev>';
+        const { subject, html } = buildEmailContent(body);
 
         const res = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -116,43 +219,29 @@ export default {
           body: JSON.stringify({
             from: fromAddress,
             to: [toEmail],
-            subject: 'မြန်မာ ဘာဘာ အကယ်ဒမီ — Form ကို Admin က လက်ခံရရှိပါပြီ',
-            html: `
-              <div style="font-family: 'Noto Sans Myanmar', Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 560px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 12px;">
-                <h2 style="margin: 0 0 12px 0; font-size: 20px;">မြန်မာ ဘာဘာ အကယ်ဒမီ (Myanmar Barber Academy)</h2>
-                <p style="font-size: 14px; line-height: 1.7; margin: 0 0 16px 0;">
-                  မင်္ဂလာပါ <strong>${applicantName}</strong> ခင်ဗျာ၊
-                </p>
-                <div style="background: #f5f5f5; border-left: 4px solid #0a0a0a; padding: 14px 16px; margin-bottom: 16px; font-size: 15px; font-weight: bold;">
-                  သင်တင်သွင်းထားသော Form ကို Admin က လက်ခံရရှိပါပြီ (Approved)။
-                </div>
-                <p style="font-size: 13px; line-height: 1.7; color: #525252; margin: 0;">
-                  Interview ချိန်းဆိုမှုနှင့် အလုပ်ချိတ်ဆက်မှု အခြေအနေများကို Website ထဲရှိ သင်၏ ကိုယ်ပိုင် Profile တွင် အချိန်မရွေး ဝင်ရောက်ကြည့်ရှုနိုင်ပါသည်။
-                </p>
-              </div>
-            `,
+            subject,
+            html,
           }),
         });
 
         if (!res.ok) {
-          const errText = await res.text();
           return Response.json(
-            { error: `Resend API error: ${errText}` },
+            { error: 'Could not deliver email at this time.' },
             { status: res.status }
           );
         }
 
         const data = await res.json();
         return Response.json({ ok: true, data });
-      } catch (err) {
+      } catch {
         return Response.json(
-          { error: err instanceof Error ? err.message : 'Failed to send email' },
+          { error: 'Connection error while sending email.' },
           { status: 500 }
         );
       }
     }
 
-    // 4. Serve static SPA assets with automatic index.html fallback for React Router
+    // 4. Serve Static SPA Assets with index.html fallback
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status === 404 && request.method === 'GET') {
       const indexUrl = new URL('/index.html', request.url);

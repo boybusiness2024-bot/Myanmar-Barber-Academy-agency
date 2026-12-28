@@ -1,10 +1,14 @@
 export type AdminPermission =
-  | 'manage_logo'
-  | 'manage_form_fields'
   | 'view_applications'
-  | 'approve_applications'
-  | 'grade_applicants'
+  | 'accept_cv'
   | 'manage_interviews'
+  | 'manage_hiring'
+  | 'grade_applicants'
+  | 'edit_users'
+  | 'ban_users'
+  | 'delete_users'
+  | 'manage_form_fields'
+  | 'manage_logo'
   | 'view_analytics'
   | 'manage_admins';
 
@@ -12,41 +16,73 @@ export const ALL_ADMIN_PERMISSIONS: {
   key: AdminPermission;
   label: string;
   description: string;
+  category: 'Applicants & Workflow' | 'User Controls' | 'Configuration';
 }[] = [
   {
     key: 'view_applications',
-    label: 'အလုပ်လျှောက်လွှာများ ကြည့်ရှုခွင့်',
-    description: 'အလုပ်လျှောက်ထားသူများ၏ စာရင်းနှင့် အချက်အလက်အပြည့်အစုံ ကြည့်ရှုနိုင်သည်',
+    label: 'View Applicants',
+    description: 'Browse applicant directory, search, filter by Grade A/B/C, and view full CVs',
+    category: 'Applicants & Workflow',
   },
   {
-    key: 'approve_applications',
-    label: 'Approve / လက်ခံအတည်ပြုခွင့်',
-    description: 'လျှောက်လွှာများကို Approve ပေးပြီး Gmail သို့ အကြောင်းကြားစာ ပို့နိုင်သည်',
-  },
-  {
-    key: 'grade_applicants',
-    label: 'Grade A / B / C ခွဲခြားသတ်မှတ်ခွင့်',
-    description: 'ဘာဘာကျွမ်းကျင်မှုအလိုက် Grade A, B, C သတ်မှတ်ပေးနိုင်သည်',
+    key: 'accept_cv',
+    label: 'Stage 1: Accept CV',
+    description: 'Confirm and accept submitted CV forms and send acceptance emails',
+    category: 'Applicants & Workflow',
   },
   {
     key: 'manage_interviews',
-    label: 'Interview နှင့် ဆိုင်ချိတ်ဆက်ခွင့်',
-    description: 'ဆိုင်/ကုမ္ပဏီသို့ လွှဲပြောင်းခြင်းနှင့် Interview အကြောင်းကြားစာ ပို့နိုင်သည်',
+    label: 'Stage 2: Schedule Interviews',
+    description: 'Assign barbershop interviews and send interview details to applicants',
+    category: 'Applicants & Workflow',
   },
   {
-    key: 'manage_form_fields',
-    label: 'Form အချက်အလက်များ ပြင်ဆင်ခွင့်',
-    description: 'အလုပ်လျှောက်လွှာ Form ရှိ မေးခွန်းများကို ထည့်သွင်း/ပြင်ဆင်/ဖျက်သိမ်းနိုင်သည်',
+    key: 'manage_hiring',
+    label: 'Stage 3: Confirm Hired / Placed',
+    description: 'Mark interviewed applicants as hired and placed at a barbershop',
+    category: 'Applicants & Workflow',
   },
   {
-    key: 'manage_logo',
-    label: 'Logo Upload နှင့် ပြင်ဆင်ခွင့်',
-    description: 'Website ပင်မစာမျက်နှာရှိ Logo ကို ပြောင်းလဲတင်နိုင်သည်',
+    key: 'grade_applicants',
+    label: 'Assign Grade A / B / C',
+    description: 'Classify barber applicants into Skill Tier A, B, or C',
+    category: 'Applicants & Workflow',
+  },
+  {
+    key: 'edit_users',
+    label: 'Edit Applicant Profiles',
+    description: 'Edit applicant name, phone, and submitted form details',
+    category: 'User Controls',
+  },
+  {
+    key: 'ban_users',
+    label: 'Ban / Unban Users',
+    description: 'Restrict or restore user access to the agency portal',
+    category: 'User Controls',
+  },
+  {
+    key: 'delete_users',
+    label: 'Delete Applications',
+    description: 'Permanently delete applicant records from the system',
+    category: 'User Controls',
   },
   {
     key: 'view_analytics',
-    label: 'Analytics နှင့် စာရင်းအင်း ကြည့်ရှုခွင့်',
-    description: 'Daily / Weekly / Monthly / Yearly စာရင်းများကို ကြည့်ရှုစစ်ဆေးနိုင်သည်',
+    label: 'View Detailed Analytics',
+    description: 'Access Daily/Weekly/Monthly/Yearly & Custom Date analytics reports',
+    category: 'Configuration',
+  },
+  {
+    key: 'manage_form_fields',
+    label: 'Manage Application Form',
+    description: 'Add, edit, reorder, and delete application form fields',
+    category: 'Configuration',
+  },
+  {
+    key: 'manage_logo',
+    label: 'Manage Logo & Branding',
+    description: 'Upload or update the centered landing page logo and brand headings',
+    category: 'Configuration',
   },
 ];
 
@@ -72,10 +108,15 @@ export interface FormField {
 
 export type ApplicantGrade = 'A' | 'B' | 'C' | null;
 
+// Clean 3-Stage Workflow:
+// pending -> cv_accepted (Stage 1) -> interview (Stage 2) -> hired (Stage 3)
+// ('approved' & 'placed' kept for backwards compatibility with existing records)
 export type ApplicationStatus =
   | 'pending'
+  | 'cv_accepted'
   | 'approved'
   | 'interview'
+  | 'hired'
   | 'placed'
   | 'rejected';
 
@@ -92,7 +133,7 @@ export interface InterviewInfo {
 }
 
 export interface ApplicationRecord {
-  id: string; // matches user uid (1 Gmail = 1 Form)
+  id: string;
   uid: string;
   email: string;
   applicantName: string;
@@ -107,8 +148,12 @@ export interface ApplicationRecord {
   approvedAt?: string;
   approvalEmailSent?: boolean;
   interview?: InterviewInfo;
+  interviewEmailSent?: boolean;
   placedAt?: string;
   placedCompany?: string;
+  hiredEmailSent?: boolean;
+  banned?: boolean;
+  banReason?: string;
 }
 
 export interface UserProfile {
@@ -116,6 +161,8 @@ export interface UserProfile {
   email: string;
   displayName: string;
   photoUrl: string;
+  banned?: boolean;
+  banReason?: string;
   updatedAt: string;
 }
 
@@ -124,6 +171,7 @@ export interface AdminAccount {
   username: string;
   passwordHash: string;
   displayName: string;
+  photoUrl?: string;
   email?: string;
   role: 'super_admin' | 'admin';
   permissions: AdminPermission[];
@@ -132,10 +180,19 @@ export interface AdminAccount {
   createdBy: string;
 }
 
+export interface SuperAdminProfile {
+  email: string;
+  displayName: string;
+  photoUrl: string;
+  passwordHash: string;
+  updatedAt: string;
+}
+
 export interface AdminSession {
   id: string;
   username: string;
   displayName: string;
+  photoUrl?: string;
   email?: string;
   role: 'super_admin' | 'admin';
   permissions: AdminPermission[];
@@ -145,5 +202,7 @@ export interface SiteSettings {
   logoUrl: string;
   brandTitle: string;
   brandSubtitle: string;
+  termsTitle?: string;
+  termsText?: string;
   updatedAt?: string;
 }

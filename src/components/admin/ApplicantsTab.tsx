@@ -1,64 +1,100 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Ban,
   Bell,
   Briefcase,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Eye,
+  Filter,
   Loader2,
+  Mail,
+  Pencil,
   Phone,
+  Save,
   Search,
+  Trash2,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { sendApprovalEmail } from '../../lib/r2';
 import {
-  approveApplication,
+  sendCvAcceptedEmail,
+  sendHiredEmail,
+  sendInterviewEmail,
+} from '../../lib/r2';
+import { toSafeErrorMessage } from '../../lib/errors';
+import {
+  acceptApplicationCv,
   assignInterview,
-  markApplicantPlaced,
+  deleteApplicantRecord,
+  markApplicantHired,
+  normalizeStage,
   setApplicantGrade,
+  toggleBanApplicant,
+  updateApplication,
 } from '../../lib/store';
-import type {
-  ApplicantGrade,
-  ApplicationRecord,
-  ApplicationStatus,
-} from '../../types';
+import type { ApplicantGrade, ApplicationRecord } from '../../types';
 
 interface ApplicantsTabProps {
   applications: ApplicationRecord[];
 }
 
-const GRADE_TABS: { key: 'ALL' | 'A' | 'B' | 'C' | 'UNASSIGNED'; label: string; desc: string }[] = [
-  { key: 'ALL', label: 'အားလုံး', desc: 'လျှောက်ထားသူအားလုံး' },
-  { key: 'A', label: 'Grade A', desc: 'အကျွမ်းကျင်ဆုံး' },
-  { key: 'B', label: 'Grade B', desc: 'အလယ်အလတ် ကျွမ်းကျင်' },
-  { key: 'C', label: 'Grade C', desc: 'အခြေခံ' },
-  { key: 'UNASSIGNED', label: 'Grade မသတ်မှတ်ရသေး', desc: 'စစ်ဆေးရန်ကျန်' },
+const PAGE_SIZE = 10;
+
+const GRADE_TABS: {
+  key: 'ALL' | 'A' | 'B' | 'C' | 'UNASSIGNED';
+  label: string;
+}[] = [
+  { key: 'ALL', label: 'All Grades' },
+  { key: 'A', label: 'Grade A' },
+  { key: 'B', label: 'Grade B' },
+  { key: 'C', label: 'Grade C' },
+  { key: 'UNASSIGNED', label: 'Unassigned' },
 ];
+
+type StageFilter = 'ALL' | 'pending' | 'cv_accepted' | 'interview' | 'hired' | 'banned';
 
 export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const { adminSession, hasPermission } = useAuth();
   const [gradeFilter, setGradeFilter] = useState<'ALL' | 'A' | 'B' | 'C' | 'UNASSIGNED'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicationStatus>('ALL');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('ALL');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
-  // Action states inside View More modal
-  const [approving, setApproving] = useState(false);
+  const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  // Loading states
+  const [accepting, setAccepting] = useState(false);
   const [grading, setGrading] = useState(false);
   const [sendingInterview, setSendingInterview] = useState(false);
-  const [placing, setPlacing] = useState(false);
-  const [actionNotice, setActionNotice] = useState('');
+  const [hiring, setHiring] = useState(false);
+  const [banning, setBanning] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Interview form state
+  // Edit mode inside View All modal
+  const [editMode, setEditMode] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAnswers, setEditAnswers] = useState<Record<string, string>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Stage 2 Interview form
   const [companyName, setCompanyName] = useState('');
   const [position, setPosition] = useState('');
   const [interviewDate, setInterviewDate] = useState('');
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('12:00');
   const [notes, setNotes] = useState('');
+
+  // Stage 3 Hired company
+  const [hiredCompany, setHiredCompany] = useState('');
 
   const filtered = useMemo(() => {
     return applications.filter((app) => {
@@ -69,7 +105,12 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       ) {
         return false;
       }
-      if (statusFilter !== 'ALL' && app.status !== statusFilter) return false;
+
+      if (stageFilter === 'banned') {
+        if (!app.banned) return false;
+      } else if (stageFilter !== 'ALL') {
+        if (normalizeStage(app.status) !== stageFilter) return false;
+      }
 
       if (search.trim()) {
         const q = search.trim().toLowerCase();
@@ -80,71 +121,81 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       }
       return true;
     });
-  }, [applications, gradeFilter, statusFilter, search]);
+  }, [applications, gradeFilter, stageFilter, search]);
+
+  // Reset to page 1 when filters/search change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [gradeFilter, stageFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
 
   const openModal = (app: ApplicationRecord) => {
     setSelected(app);
     setActionNotice('');
+    setActionError('');
+    setEditMode(false);
+    setConfirmDelete(false);
+
+    setEditName(app.applicantName);
+    setEditPhone(app.phone);
+    setEditAnswers({ ...app.answers });
+
     setCompanyName(app.interview?.companyName || '');
     setPosition(app.interview?.position || 'Barber');
     setInterviewDate(app.interview?.date || new Date().toISOString().slice(0, 10));
     setStartTime(app.interview?.startTime || '10:00');
     setEndTime(app.interview?.endTime || '12:00');
     setNotes(app.interview?.notes || '');
+    setHiredCompany(app.placedCompany || app.interview?.companyName || '');
   };
 
-  // Keep selected synced with live updates
   const liveSelected = selected
     ? applications.find((a) => a.uid === selected.uid) || selected
     : null;
 
-  const handleApprove = async () => {
+  const liveStage = liveSelected ? normalizeStage(liveSelected.status) : 'pending';
+
+  // Stage 1: Confirm & Accept CV
+  const handleAcceptCv = async () => {
     if (!liveSelected) return;
-    setApproving(true);
+    setAccepting(true);
     setActionNotice('');
+    setActionError('');
     try {
-      const emailRes = await sendApprovalEmail({
+      const emailRes = await sendCvAcceptedEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
       });
-      await approveApplication(liveSelected.uid, emailRes.sent);
+      await acceptApplicationCv(liveSelected.uid, emailRes.sent);
       setActionNotice(
         emailRes.sent
-          ? `Approve ပြုလုပ်ပြီး ${liveSelected.email} သို့ "Form ကို Admin က လက်ခံရရှိပါပြီ" Mail ပို့ပြီးပါပြီ။`
-          : `Approve ပြုလုပ်ပြီးပါပြီ။ (${emailRes.message})`
+          ? `Stage 1 complete: CV accepted and confirmation email sent to ${liveSelected.email}.`
+          : `Stage 1 complete: CV accepted. (${emailRes.message})`
       );
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while accepting CV.'));
     } finally {
-      setApproving(false);
+      setAccepting(false);
     }
   };
 
-  const handleSetGrade = async (grade: ApplicantGrade) => {
-    if (!liveSelected) return;
-    setGrading(true);
-    setActionNotice('');
-    try {
-      await setApplicantGrade(liveSelected.uid, grade);
-      setActionNotice(
-        grade
-          ? `Grade ${grade} အဖြစ် သတ်မှတ်ပြီးပါပြီ။`
-          : 'Grade ကို ဖယ်ရှားပြီးပါပြီ။'
-      );
-    } finally {
-      setGrading(false);
-    }
-  };
-
+  // Stage 2: Schedule Interview + Send full details to Gmail
   const handleConfirmInterview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!liveSelected) return;
     if (!companyName.trim() || !position.trim() || !interviewDate || !startTime || !endTime) {
-      setActionNotice('ဆိုင်/ကုမ္ပဏီအမည်၊ Position နှင့် Interview အချိန်အတိအကျ ဖြည့်သွင်းပါ။');
+      setActionError('Please fill in Shop/Company, Position, Date, and Interview Time.');
       return;
     }
     setSendingInterview(true);
     setActionNotice('');
+    setActionError('');
     try {
-      await assignInterview(liveSelected.uid, {
+      const interviewPayload = {
         companyName: companyName.trim(),
         position: position.trim(),
         date: interviewDate,
@@ -154,27 +205,124 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         confirmedAt: new Date().toISOString(),
         confirmedBy: adminSession?.displayName || 'Admin',
         readByUser: false,
+      };
+
+      const emailRes = await sendInterviewEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        interview: interviewPayload,
       });
+
+      await assignInterview(liveSelected.uid, interviewPayload, emailRes.sent);
+      setHiredCompany(companyName.trim());
       setActionNotice(
-        `${liveSelected.applicantName} ၏ ကိုယ်ပိုင် Account Interface သို့ "Interview ရှိပါသည်" အကြောင်းကြားစာ ပေးပို့ပြီးပါပြီ။`
+        emailRes.sent
+          ? `Stage 2 complete: Interview scheduled. Private notification and full details email sent to ${liveSelected.email}.`
+          : `Stage 2 complete: Interview scheduled in user profile. (${emailRes.message})`
       );
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while scheduling interview.'));
     } finally {
       setSendingInterview(false);
     }
   };
 
-  const handleMarkPlaced = async () => {
+  // Stage 3: Confirm Hired / Placed
+  const handleMarkHired = async () => {
     if (!liveSelected) return;
-    setPlacing(true);
+    const finalShop =
+      hiredCompany.trim() || liveSelected.interview?.companyName || 'Partner Barbershop';
+    setHiring(true);
     setActionNotice('');
+    setActionError('');
     try {
-      await markApplicantPlaced(
-        liveSelected.uid,
-        companyName.trim() || liveSelected.interview?.companyName
+      const emailRes = await sendHiredEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        hiredCompany: finalShop,
+      });
+      await markApplicantHired(liveSelected.uid, finalShop, emailRes.sent);
+      setActionNotice(
+        emailRes.sent
+          ? `Stage 3 complete: Marked as Hired at ${finalShop} and congratulatory email sent.`
+          : `Stage 3 complete: Marked as Hired at ${finalShop}. (${emailRes.message})`
       );
-      setActionNotice('အလုပ်ချိတ်ဆက်ပြီးစီး (Placed) အဖြစ် မှတ်တမ်းတင်ပြီးပါပြီ။');
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while confirming hire.'));
     } finally {
-      setPlacing(false);
+      setHiring(false);
+    }
+  };
+
+  const handleSetGrade = async (grade: ApplicantGrade) => {
+    if (!liveSelected) return;
+    setGrading(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      await setApplicantGrade(liveSelected.uid, grade);
+      setActionNotice(grade ? `Assigned Grade ${grade}.` : 'Grade cleared.');
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while updating grade.'));
+    } finally {
+      setGrading(false);
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liveSelected) return;
+    setSavingEdit(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      await updateApplication(liveSelected.uid, {
+        applicantName: editName.trim() || liveSelected.applicantName,
+        phone: editPhone.trim() || liveSelected.phone,
+        answers: editAnswers,
+      });
+      setEditMode(false);
+      setActionNotice('Applicant information updated successfully.');
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while saving changes.'));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleToggleBan = async () => {
+    if (!liveSelected) return;
+    setBanning(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      const nextBanned = !liveSelected.banned;
+      await toggleBanApplicant(
+        liveSelected.uid,
+        nextBanned,
+        nextBanned ? 'Suspended by administration' : ''
+      );
+      setActionNotice(
+        nextBanned ? 'User has been banned.' : 'User ban has been lifted.'
+      );
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while updating user status.'));
+    } finally {
+      setBanning(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!liveSelected) return;
+    setDeleting(true);
+    setActionError('');
+    try {
+      await deleteApplicantRecord(liveSelected.uid);
+      setSelected(null);
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while deleting record.'));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -184,47 +332,72 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     return applications.filter((a) => a.grade === key).length;
   };
 
-  const statusLabel = (s: ApplicationStatus) => {
-    switch (s) {
-      case 'pending':
-        return 'Pending';
-      case 'approved':
-        return 'Approved';
-      case 'interview':
-        return 'Interview';
-      case 'placed':
-        return 'Placed (ပြီးစီး)';
-      case 'rejected':
-        return 'Rejected';
+  const stageBadge = (app: ApplicationRecord) => {
+    if (app.banned) {
+      return (
+        <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+          Banned
+        </span>
+      );
     }
+    const st = normalizeStage(app.status);
+    if (st === 'hired') {
+      return (
+        <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-bold text-white">
+          Stage 3: Hired
+        </span>
+      );
+    }
+    if (st === 'interview') {
+      return (
+        <span className="rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
+          Stage 2: Interview
+        </span>
+      );
+    }
+    if (st === 'cv_accepted') {
+      return (
+        <span className="rounded-full border border-black bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-black">
+          Stage 1: CV Accepted
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full border border-neutral-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-neutral-600">
+        Pending Review
+      </span>
+    );
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in">
       <div>
-        <h2 className="text-xl font-bold text-black">အလုပ်လျှောက်ထားသူများ စာရင်း</h2>
+        <h2 className="text-2xl font-extrabold tracking-tight text-black">
+          Applicants Directory
+        </h2>
         <p className="mt-1 text-xs text-neutral-500">
-          နာမည်၊ ဖုန်းနံပါတ်နှင့် Profile ပုံဖြင့် အလွယ်တကူ ရှာဖွေနိုင်ပြီး View More နှိပ်၍ အချက်အလက်အပြည့်အစုံနှင့် Grade A/B/C ခွဲခြားနိုင်ပါသည်။
+          Filter barbers by Skill Grade (A / B / C) or workflow stage. Click <strong>View All</strong> to inspect full CVs and manage the 3-stage hiring workflow.
         </p>
       </div>
 
-      {/* Grade A / B / C Section Tabs */}
+      {/* Grade A / B / C Filter Tabs */}
       <div className="flex flex-wrap gap-2">
         {GRADE_TABS.map((tab) => {
           const active = gradeFilter === tab.key;
           return (
             <button
               key={tab.key}
+              type="button"
               onClick={() => setGradeFilter(tab.key)}
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
                 active
-                  ? 'border-black bg-black text-white'
+                  ? 'border-black bg-black text-white shadow-xs'
                   : 'border-neutral-300 bg-white text-black hover:border-black'
               }`}
             >
               <span>{tab.label}</span>
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                   active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-700'
                 }`}
               >
@@ -235,7 +408,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         })}
       </div>
 
-      {/* Search & Status Filter */}
+      {/* Search & Stage Filter */}
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
@@ -243,37 +416,59 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="နာမည်၊ ဖုန်းနံပါတ် သို့မဟုတ် Gmail ဖြင့် ရှာရန်..."
+            placeholder="Search by name, phone number, or email..."
             className="w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-10 pr-4 text-sm text-black focus:border-black focus:outline-none"
           />
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ApplicationStatus)}
-          className="rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-        >
-          <option value="ALL">Status အားလုံး</option>
-          <option value="pending">Pending (စောင့်ဆိုင်းဆဲ)</option>
-          <option value="approved">Approved (လက်ခံပြီး)</option>
-          <option value="interview">Interview (ချိန်းဆိုပြီး)</option>
-          <option value="placed">Placed (အလုပ်ရပြီး)</option>
-        </select>
+        <div className="relative flex items-center">
+          <Filter className="pointer-events-none absolute left-3.5 h-3.5 w-3.5 text-neutral-500" />
+          <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value as StageFilter)}
+            className="w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-9 pr-8 text-sm font-medium text-black focus:border-black focus:outline-none sm:w-auto"
+          >
+            <option value="ALL">All Stages</option>
+            <option value="pending">Pending Review</option>
+            <option value="cv_accepted">Stage 1: CV Accepted</option>
+            <option value="interview">Stage 2: Interview Scheduled</option>
+            <option value="hired">Stage 3: Hired / Placed</option>
+            <option value="banned">Banned Users</option>
+          </select>
+        </div>
       </div>
 
-      {/* Scannable List: Profile Photo, Name, Phone Number + View More */}
-      {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-neutral-200 p-12 text-center text-sm text-neutral-500">
-          ရှာဖွေမှုနှင့် ကိုက်ညီသော အလုပ်လျှောက်ထားသူ မရှိပါ။
+      {/* Pagination Info Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
+        <span>
+          Showing{' '}
+          <strong className="text-black">
+            {filtered.length === 0 ? 0 : startIdx + 1}–
+            {Math.min(startIdx + PAGE_SIZE, filtered.length)}
+          </strong>{' '}
+          of <strong className="text-black">{filtered.length}</strong> applicants
+        </span>
+        <span>
+          Page <strong className="text-black">{safePage}</strong> of{' '}
+          <strong className="text-black">{totalPages}</strong>
+        </span>
+      </div>
+
+      {/* Icon-Rich Applicant Cards (10 per page) */}
+      {pageItems.length === 0 ? (
+        <div className="card-elevated rounded-2xl p-12 text-center text-sm text-neutral-500">
+          No applicants match your current filter.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {filtered.map((app) => (
+          {pageItems.map((app) => (
             <div
               key={app.uid}
-              className="flex items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-4 hover:border-black transition-colors"
+              className={`card-elevated flex items-center justify-between gap-4 rounded-2xl p-4 ${
+                app.banned ? 'border-red-200 bg-red-50/30' : ''
+              }`}
             >
               <div className="flex min-w-0 items-center gap-3.5">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
                   {app.profilePhotoUrl ? (
                     <img
                       src={app.profilePhotoUrl}
@@ -285,7 +480,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <UserIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
                     <h3 className="truncate text-sm font-bold text-black">
                       {app.applicantName}
                     </h3>
@@ -296,39 +492,81 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                     )}
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600">
-                    <Phone className="h-3 w-3" />
+                    <Phone className="h-3 w-3 shrink-0 text-neutral-400" />
                     <span className="truncate">{app.phone}</span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500">
-                    <span className="rounded-full border border-neutral-200 bg-neutral-50 px-2 py-0.5 font-medium text-neutral-700">
-                      {statusLabel(app.status)}
-                    </span>
-                    <span>
-                      {new Date(app.submittedAt).toLocaleDateString('my-MM')}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {stageBadge(app)}
+                    <span className="text-[11px] text-neutral-400">
+                      {new Date(app.submittedAt).toLocaleDateString('en-US')}
                     </span>
                   </div>
                 </div>
               </div>
 
               <button
+                type="button"
                 onClick={() => openModal(app)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5" />
-                <span>View More</span>
+                <span>View All</span>
               </button>
             </div>
           ))}
         </div>
       )}
 
-      {/* View More Full Details Modal */}
+      {/* Pagination Controls (1-10, Next / Previous) */}
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span>Previous</span>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => setCurrentPage(pageNum)}
+                className={`h-8 w-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                  pageNum === safePage
+                    ? 'bg-black text-white'
+                    : 'border border-neutral-200 bg-white text-neutral-700 hover:border-black'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
+          >
+            <span>Next</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* View All Full CV & 3-Stage Workflow Modal */}
       {liveSelected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-xs sm:p-5">
+          <div className="animate-scale-in max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-5 shadow-2xl sm:p-7">
+            {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-neutral-200 pb-4">
-              <div className="flex items-center gap-4">
-                <div className="h-16 w-16 overflow-hidden rounded-full border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
                   {liveSelected.profilePhotoUrl ? (
                     <img
                       src={liveSelected.profilePhotoUrl}
@@ -339,18 +577,33 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                     <UserIcon className="h-7 w-7 text-neutral-400" />
                   )}
                 </div>
-                <div>
-                  <h3 className="text-lg font-bold text-black">
-                    {liveSelected.applicantName}
-                  </h3>
-                  <p className="text-xs text-neutral-600">{liveSelected.email}</p>
-                  <p className="text-xs text-neutral-500">
-                    ဖုန်း: {liveSelected.phone} • လျှောက်ထားချိန်:{' '}
-                    {new Date(liveSelected.submittedAt).toLocaleString('my-MM')}
-                  </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-lg font-extrabold text-black">
+                      {liveSelected.applicantName}
+                    </h3>
+                    {stageBadge(liveSelected)}
+                    {liveSelected.grade && (
+                      <span className="rounded-md bg-black px-2 py-0.5 text-[10px] font-bold text-white">
+                        Grade {liveSelected.grade}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
+                    <span className="inline-flex items-center gap-1">
+                      <Mail className="h-3.5 w-3.5" />
+                      {liveSelected.email}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3.5 w-3.5" />
+                      {liveSelected.phone}
+                    </span>
+                  </div>
                 </div>
               </div>
+
               <button
+                type="button"
                 onClick={() => setSelected(null)}
                 className="rounded-full p-2 text-neutral-500 hover:bg-neutral-100 hover:text-black cursor-pointer"
               >
@@ -358,249 +611,472 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
               </button>
             </div>
 
+            {actionError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                {actionError}
+              </div>
+            )}
             {actionNotice && (
-              <div className="mt-4 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
-                {actionNotice}
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-semibold text-black">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{actionNotice}</span>
               </div>
             )}
 
-            {/* Full Submitted Form Answers */}
+            {/* Full CV Information (View or Edit Mode) */}
             <div className="mt-5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                ဖြည့်သွင်းထားသော အချက်အလက်အပြည့်အစုံ
-              </h4>
-              <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                {Object.entries(liveSelected.answers).map(([fieldId, value]) => {
-                  const label = liveSelected.answerLabels?.[fieldId] || fieldId;
-                  const isFile =
-                    liveSelected.answerTypes?.[fieldId] === 'file' ||
-                    value.startsWith('http') ||
-                    value.startsWith('data:');
-
-                  return (
-                    <div
-                      key={fieldId}
-                      className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:justify-between"
-                    >
-                      <span className="text-xs font-medium text-neutral-500 sm:w-2/5">
-                        {label}
-                      </span>
-                      <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
-                        {isFile && value ? (
-                          <a
-                            href={value}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 underline underline-offset-4"
-                          >
-                            <span>ဖိုင် / ပုံ ဖွင့်ကြည့်ရန်</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        ) : (
-                          <span className="whitespace-pre-wrap">{value || '-'}</span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                  Full CV Application Details
+                </h4>
+                {hasPermission('edit_users') && !editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEditMode(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:border-black cursor-pointer"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>Edit Info</span>
+                  </button>
+                )}
               </div>
+
+              {editMode ? (
+                <form
+                  onSubmit={handleSaveEdit}
+                  className="mt-3 space-y-3 rounded-2xl border border-black bg-neutral-50 p-4"
+                >
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-neutral-600">
+                        Applicant Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-neutral-600">
+                        Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                      />
+                    </div>
+                    {Object.entries(editAnswers).map(([fid, val]) => {
+                      const label = liveSelected.answerLabels?.[fid] || fid;
+                      if (
+                        liveSelected.answerTypes?.[fid] === 'file' ||
+                        val.startsWith('http') ||
+                        val.startsWith('data:')
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <div key={fid}>
+                          <label className="block text-[11px] font-bold text-neutral-600">
+                            {label}
+                          </label>
+                          <input
+                            type="text"
+                            value={val}
+                            onChange={(e) =>
+                              setEditAnswers((prev) => ({
+                                ...prev,
+                                [fid]: e.target.value,
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditMode(false)}
+                      className="rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingEdit}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      {savingEdit ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Save className="h-3.5 w-3.5" />
+                      )}
+                      <span>Save Changes</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="mt-2.5 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
+                  {Object.entries(liveSelected.answers).map(([fieldId, value]) => {
+                    const label = liveSelected.answerLabels?.[fieldId] || fieldId;
+                    const isFile =
+                      liveSelected.answerTypes?.[fieldId] === 'file' ||
+                      value.startsWith('http') ||
+                      value.startsWith('data:') ||
+                      value.startsWith('/api/file');
+
+                    return (
+                      <div
+                        key={fieldId}
+                        className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:justify-between"
+                      >
+                        <span className="text-xs font-semibold text-neutral-500 sm:w-2/5">
+                          {label}
+                        </span>
+                        <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
+                          {isFile && value ? (
+                            <a
+                              href={value}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"
+                            >
+                              <span>Open Attachment</span>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          ) : (
+                            <span className="whitespace-pre-wrap">{value || '-'}</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* Admin Actions Grid */}
-            <div className="mt-6 space-y-5 border-t border-neutral-200 pt-5">
-              {/* 1. Approve Application & Send Gmail */}
-              {hasPermission('approve_applications') && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 p-4">
-                  <div>
-                    <div className="text-sm font-bold text-black">
-                      လျှောက်လွှာ အတည်ပြုခြင်း (Approve)
+            {/* Skill Tier Grade A / B / C */}
+            {hasPermission('grade_applicants') && (
+              <div className="mt-6 rounded-2xl border border-neutral-200 p-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-black">
+                  <Award className="h-4 w-4" />
+                  <span>Skill Grade Classification (Admin Only)</span>
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  Grade A = Senior / Master Barber • Grade B = Intermediate • Grade C = Junior / Entry
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(['A', 'B', 'C'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      disabled={grading}
+                      onClick={() => handleSetGrade(g)}
+                      className={`rounded-full border px-5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                        liveSelected.grade === g
+                          ? 'border-black bg-black text-white'
+                          : 'border-neutral-300 bg-white text-black hover:border-black'
+                      }`}
+                    >
+                      Grade {g}
+                    </button>
+                  ))}
+                  {liveSelected.grade && (
+                    <button
+                      type="button"
+                      disabled={grading}
+                      onClick={() => handleSetGrade(null)}
+                      className="rounded-full border border-neutral-200 px-3.5 py-2 text-xs text-neutral-500 hover:text-black cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* CLEAN 3-STAGE HIRING WORKFLOW */}
+            <div className="mt-6 space-y-4 border-t border-neutral-200 pt-5">
+              <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                3-Stage Hiring Workflow
+              </div>
+
+              {/* STAGE 1: Accept CV */}
+              {hasPermission('accept_cv') && (
+                <div
+                  className={`rounded-2xl border p-4 ${
+                    liveStage === 'pending'
+                      ? 'border-black bg-white'
+                      : 'border-neutral-200 bg-neutral-50'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                        Stage 1 — CV Review
+                      </div>
+                      <div className="text-sm font-bold text-black">
+                        Accept Submitted CV Form
+                      </div>
+                      <p className="mt-0.5 text-xs text-neutral-500">
+                        Updates applicant status to &quot;CV Accepted&quot; and sends confirmation email to their Gmail.
+                      </p>
                     </div>
-                    <p className="text-xs text-neutral-500">
-                      Approve နှိပ်ပါက User Gmail သို့ "Form ကို Admin က လက်ခံရရှိပါပြီ" ဟု Mail ပို့မည်။
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleApprove}
-                    disabled={approving || liveSelected.status !== 'pending'}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
-                  >
-                    {approving ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {liveSelected.status === 'pending'
-                        ? 'Approve & Mail ပို့မည်'
-                        : 'Approve ပြုလုပ်ပြီး'}
-                    </span>
-                  </button>
-                </div>
-              )}
-
-              {/* 2. Grade A / B / C Assignment (Admin only) */}
-              {hasPermission('grade_applicants') && (
-                <div className="rounded-xl border border-neutral-200 p-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-black">
-                    <Award className="h-4 w-4" />
-                    <span>ကျွမ်းကျင်မှုအဆင့် ခွဲခြားသတ်မှတ်ခြင်း (Grade A / B / C)</span>
-                  </div>
-                  <p className="mt-1 text-xs text-neutral-500">
-                    A = အကျွမ်းကျင်ဆုံး • B = အလယ်အလတ် ကျွမ်းကျင် • C = အခြေခံ
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(['A', 'B', 'C'] as const).map((g) => (
-                      <button
-                        key={g}
-                        disabled={grading}
-                        onClick={() => handleSetGrade(g)}
-                        className={`rounded-full border px-5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                          liveSelected.grade === g
-                            ? 'border-black bg-black text-white'
-                            : 'border-neutral-300 bg-white text-black hover:border-black'
-                        }`}
-                      >
-                        Grade {g}
-                      </button>
-                    ))}
-                    {liveSelected.grade && (
-                      <button
-                        disabled={grading}
-                        onClick={() => handleSetGrade(null)}
-                        className="rounded-full border border-neutral-200 px-3 py-2 text-xs text-neutral-500 hover:text-black cursor-pointer"
-                      >
-                        ဖြုတ်မည်
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleAcceptCv}
+                      disabled={accepting || liveStage !== 'pending'}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                    >
+                      {accepting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {liveStage === 'pending'
+                          ? 'Confirm & Accept CV'
+                          : 'Stage 1 Completed'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
 
-              {/* 3. Interview Assignment & Private Notification */}
+              {/* STAGE 2: Schedule Interview */}
               {hasPermission('manage_interviews') && (
                 <form
                   onSubmit={handleConfirmInterview}
-                  className="rounded-xl border border-neutral-200 p-4 space-y-3"
+                  className={`space-y-3 rounded-2xl border p-4 ${
+                    liveStage === 'cv_accepted' || liveStage === 'interview'
+                      ? 'border-black bg-white'
+                      : 'border-neutral-200 bg-neutral-50'
+                  }`}
                 >
-                  <div className="flex items-center gap-2 text-sm font-bold text-black">
-                    <Bell className="h-4 w-4" />
-                    <span>Interview ရှိပါသည် (ဆိုင်/ကုမ္ပဏီ လွှဲပြောင်းအကြောင်းကြားရန်)</span>
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                      Stage 2 — Interview Scheduling
+                    </div>
+                    <div className="flex items-center gap-2 text-sm font-bold text-black">
+                      <Bell className="h-4 w-4" />
+                      <span>Schedule Barbershop Interview</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-neutral-500">
+                      Enter exact interview details. Confirming pushes a private notification to this user&apos;s profile and emails all details to their Gmail.
+                    </p>
                   </div>
-                  <p className="text-xs text-neutral-500">
-                    အောက်ပါအချက်အလက်များကို အတိအကျ ဖြည့်သွင်းပြီး Confirm နှိပ်ပါက ဤ User ၏ ကိုယ်ပိုင် Account Interface တွင်သာ Interview Notification ပေါ်လာပါမည်။
-                  </p>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="block text-[11px] font-semibold text-neutral-700">
-                        ကုမ္ပဏီ / ဆိုင်အမည် *
+                      <label className="block text-[11px] font-bold text-neutral-700">
+                        Shop / Company Name *
                       </label>
                       <input
                         type="text"
                         required
                         value={companyName}
                         onChange={(e) => setCompanyName(e.target.value)}
-                        placeholder="ဥပမာ - Gentleman Barber Shop"
-                        className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                        placeholder="e.g. Gentleman Barber Lounge"
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-neutral-700">
-                        ရာထူး (Position) *
+                      <label className="block text-[11px] font-bold text-neutral-700">
+                        Position *
                       </label>
                       <input
                         type="text"
                         required
                         value={position}
                         onChange={(e) => setPosition(e.target.value)}
-                        placeholder="ဥပမာ - Senior Barber"
-                        className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                        placeholder="e.g. Senior Barber"
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-neutral-700">
-                        Interview နေ့ရက် *
+                      <label className="block text-[11px] font-bold text-neutral-700">
+                        Interview Date *
                       </label>
                       <input
                         type="date"
                         required
                         value={interviewDate}
                         onChange={(e) => setInterviewDate(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-semibold text-neutral-700">
-                          စတင်ချိန် *
+                        <label className="block text-[11px] font-bold text-neutral-700">
+                          Start Time *
                         </label>
                         <input
                           type="time"
                           required
                           value={startTime}
                           onChange={(e) => setStartTime(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
+                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-neutral-700">
-                          ပြီးဆုံးချိန် *
+                        <label className="block text-[11px] font-bold text-neutral-700">
+                          End Time *
                         </label>
                         <input
                           type="time"
                           required
                           value={endTime}
                           onChange={(e) => setEndTime(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
+                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
                         />
                       </div>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-neutral-700">
-                      ဆိုင်လိပ်စာ / ထပ်ဆောင်းမှတ်ချက်
+                    <label className="block text-[11px] font-bold text-neutral-700">
+                      Shop Address / Notes
                     </label>
                     <input
                       type="text"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="ဥပမာ - လှည်းတန်းလမ်းမကြီး၊ ဖုန်း 09-xxxx ကို ဆက်သွယ်ပါ"
-                      className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                      placeholder="e.g. Hledan Road, Yangon — Ask for Store Manager"
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <button
-                      type="submit"
-                      disabled={sendingInterview}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
-                    >
-                      {sendingInterview ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Bell className="h-3.5 w-3.5" />
-                      )}
-                      <span>Interview ရှိပါသည် — Confirm ပေးမည်</span>
-                    </button>
+                  <button
+                    type="submit"
+                    disabled={sendingInterview || liveStage === 'hired'}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                  >
+                    {sendingInterview ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Bell className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {liveStage === 'interview'
+                        ? 'Update & Resend Interview Email'
+                        : 'Confirm Interview & Send Email'}
+                    </span>
+                  </button>
+                </form>
+              )}
 
+              {/* STAGE 3: Confirm Hired / Job Placed */}
+              {hasPermission('manage_hiring') && (
+                <div
+                  className={`rounded-2xl border p-4 ${
+                    liveStage === 'interview'
+                      ? 'border-black bg-white'
+                      : 'border-neutral-200 bg-neutral-50'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                    Stage 3 — Final Placement
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
+                    <div className="flex-1 min-w-[200px]">
+                      <div className="text-sm font-bold text-black">
+                        Passed Interview — Confirm Hired
+                      </div>
+                      <input
+                        type="text"
+                        value={hiredCompany}
+                        onChange={(e) => setHiredCompany(e.target.value)}
+                        placeholder="Final Hired Barbershop / Company Name"
+                        className="mt-2 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={handleMarkPlaced}
-                      disabled={placing || liveSelected.status === 'placed'}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-white px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 cursor-pointer"
+                      onClick={handleMarkHired}
+                      disabled={hiring || liveStage === 'hired'}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
                     >
-                      <Briefcase className="h-3.5 w-3.5" />
+                      {hiring ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Briefcase className="h-3.5 w-3.5" />
+                      )}
                       <span>
-                        {liveSelected.status === 'placed'
-                          ? 'အလုပ်ချိတ်ဆက်ပြီးစီး'
-                          : 'အလုပ်ရပြီး (Placed) မှတ်မည်'}
+                        {liveStage === 'hired'
+                          ? 'Hired (Stage 3 Complete)'
+                          : 'Confirm Hired & Notify'}
                       </span>
                     </button>
                   </div>
-                </form>
+                </div>
               )}
             </div>
+
+            {/* User Moderation Controls: Ban & Delete */}
+            {(hasPermission('ban_users') || hasPermission('delete_users')) && (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5">
+                {hasPermission('ban_users') && (
+                  <button
+                    type="button"
+                    disabled={banning}
+                    onClick={handleToggleBan}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      liveSelected.banned
+                        ? 'border-black bg-black text-white'
+                        : 'border-amber-600 bg-white text-amber-700 hover:bg-amber-50'
+                    }`}
+                  >
+                    {banning ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Ban className="h-3.5 w-3.5" />
+                    )}
+                    <span>{liveSelected.banned ? 'Unban User' : 'Ban User'}</span>
+                  </button>
+                )}
+
+                {hasPermission('delete_users') &&
+                  (!confirmDelete ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Delete Applicant</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-red-600">
+                        Confirm permanent delete?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={handleDelete}
+                        className="inline-flex items-center gap-1 rounded-full bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                      >
+                        {deleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                        <span>Yes, Delete</span>
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
         </div>
       )}

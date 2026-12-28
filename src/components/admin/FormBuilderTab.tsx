@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { generateId } from '../../lib/crypto';
 import { saveFormFields } from '../../lib/store';
+import { toSafeErrorMessage } from '../../lib/errors';
 import type { FormField, FormFieldType } from '../../types';
 
 interface FormBuilderTabProps {
@@ -19,13 +20,13 @@ interface FormBuilderTabProps {
 }
 
 const FIELD_TYPE_LABELS: Record<FormFieldType, string> = {
-  text: 'စာသားတို (Text)',
-  tel: 'ဖုန်းနံပါတ် (Phone)',
-  number: 'ဂဏန်း (Number)',
-  textarea: 'စာသားရှည် (Paragraph)',
-  select: 'ရွေးချယ်ရန် (Dropdown)',
-  date: 'နေ့စွဲ (Date)',
-  file: 'ဖိုင် / ပုံ တင်ရန် (File Upload)',
+  text: 'Short Text',
+  tel: 'Phone Number',
+  number: 'Number',
+  textarea: 'Long Text / Paragraph',
+  select: 'Dropdown Select',
+  date: 'Date Picker',
+  file: 'File / Image Upload',
 };
 
 export function FormBuilderTab({ fields }: FormBuilderTabProps) {
@@ -33,15 +34,14 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
+  const [error, setError] = useState('');
 
-  // New / Edit field form state
   const [label, setLabel] = useState('');
   const [type, setType] = useState<FormFieldType>('text');
   const [required, setRequired] = useState(true);
   const [placeholder, setPlaceholder] = useState('');
   const [optionsText, setOptionsText] = useState('');
 
-  // Keep synced when prop updates externally
   React.useEffect(() => {
     setLocalFields(fields);
   }, [fields]);
@@ -67,10 +67,13 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
   const persist = async (next: FormField[]) => {
     setSaving(true);
     setSavedNotice('');
+    setError('');
     try {
       await saveFormFields(next);
       setLocalFields(next);
-      setSavedNotice('Form အချက်အလက်များ Update ပြုလုပ်ပြီး User Interface တွင် ချက်ချင်းပြောင်းလဲပြီးပါပြီ။');
+      setSavedNotice('Application form updated. Changes are now live for all applicants.');
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while saving form fields.'));
     } finally {
       setSaving(false);
     }
@@ -135,67 +138,71 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in">
       <div>
-        <h2 className="text-xl font-bold text-black">
-          အလုပ်လျှောက်လွှာ Form စီမံခန့်ခွဲခြင်း
+        <h2 className="text-2xl font-extrabold tracking-tight text-black">
+          Application Form Builder
         </h2>
         <p className="mt-1 text-xs text-neutral-500">
-          Admin မှ ပြင်ဆင်/ထည့်သွင်း/ဖျက်သိမ်းသမျှ အချက်အလက်အားလုံးသည် အလုပ်လျှောက်မည့် User များ၏ Form Interface တွင် အလိုအလျောက် Update ဖြစ်သွားပါမည်။
+          Add, edit, reorder, or remove fields. Every change immediately updates the applicant CV form.
         </p>
       </div>
 
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+          {error}
+        </div>
+      )}
       {savedNotice && (
-        <div className="flex items-center gap-2 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
+        <div className="flex items-center gap-2 rounded-xl border border-black bg-neutral-50 px-4 py-3 text-xs font-semibold text-black">
           <Check className="h-4 w-4" />
           <span>{savedNotice}</span>
         </div>
       )}
 
-      {/* Add / Edit Field Form */}
       <form
         onSubmit={handleSaveField}
-        className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4"
+        className="card-elevated space-y-4 rounded-2xl p-6"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-black">
-            {editingId ? 'Form အချက်အလက် ပြင်ဆင်ရန်' : 'Form အချက်အလက် အသစ်ထည့်ရန်'}
+            {editingId ? 'Edit Form Field' : 'Add New Form Field'}
           </h3>
           {editingId && (
             <button
               type="button"
               onClick={resetForm}
-              className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-black cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-500 hover:text-black cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
-              <span>ပယ်ဖျက်မည်</span>
+              <span>Cancel</span>
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
-              မေးခွန်းခေါင်းစဉ် (Field Label) *
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+              Field Label *
             </label>
             <input
               type="text"
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="ဥပမာ - လက်ရှိနေထိုင်ရာ မြို့နယ်"
-              className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              placeholder="e.g. Current Township / City"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700">
-              အမျိုးအစား (Field Type)
+            <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+              Field Type
             </label>
             <select
               value={type}
               onChange={(e) => setType(e.target.value as FormFieldType)}
-              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
             >
               {Object.entries(FIELD_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -207,51 +214,51 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
 
           {type !== 'file' && type !== 'select' && type !== 'date' && (
             <div>
-              <label className="block text-xs font-semibold text-neutral-700">
-                နမူနာစာသား (Placeholder)
+              <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                Placeholder Hint
               </label>
               <input
                 type="text"
                 value={placeholder}
                 onChange={(e) => setPlaceholder(e.target.value)}
-                placeholder="ဥပမာ - ဖြည့်သွင်းရန်..."
-                className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+                placeholder="e.g. Enter details..."
+                className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
               />
             </div>
           )}
 
           {type === 'select' && (
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-neutral-700">
-                ရွေးချယ်စရာများ (ကော်မာ `,` ခံ၍ ရေးပါ) *
+              <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                Dropdown Options (comma-separated) *
               </label>
               <input
                 type="text"
                 required
                 value={optionsText}
                 onChange={(e) => setOptionsText(e.target.value)}
-                placeholder="ဥပမာ - ၁ နှစ်အောက်, ၁-၃ နှစ်, ၃ နှစ်အထက်"
-                className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-sm text-black focus:border-black focus:outline-none"
+                placeholder="e.g. Under 1 Year, 1-3 Years, 3+ Years"
+                className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
               />
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-700">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
             <input
               type="checkbox"
               checked={required}
               onChange={(e) => setRequired(e.target.checked)}
               className="h-4 w-4 accent-black"
             />
-            <span>မဖြစ်မနေ ဖြည့်ရမည့်အချက် (Required)</span>
+            <span>Required field</span>
           </label>
 
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-black px-6 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
           >
             {saving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -260,32 +267,31 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
             ) : (
               <Plus className="h-3.5 w-3.5" />
             )}
-            <span>{editingId ? 'Update သိမ်းမည်' : 'Form ထဲ ထည့်မည်'}</span>
+            <span>{editingId ? 'Save Field' : 'Add Field'}</span>
           </button>
         </div>
       </form>
 
-      {/* Current Form Fields List */}
       <div className="space-y-2.5">
-        <div className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-          လက်ရှိ User Form တွင် ပေါ်နေမည့် အချက်အလက်များ ({localFields.length})
+        <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+          Active Form Fields ({localFields.length})
         </div>
 
         {localFields.map((f, index) => (
           <div
             key={f.id}
-            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3"
+            className="card-elevated flex items-center justify-between gap-3 rounded-xl px-4 py-3"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-neutral-400">
                   {index + 1}.
                 </span>
-                <span className="truncate text-sm font-semibold text-black">
+                <span className="truncate text-sm font-bold text-black">
                   {f.label}
                 </span>
                 {f.required && (
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-semibold text-black">
+                  <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-black">
                     Required
                   </span>
                 )}
@@ -301,7 +307,7 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
                 type="button"
                 disabled={index === 0 || saving}
                 onClick={() => handleMove(index, -1)}
-                title="အပေါ်သို့ရွှေ့မည်"
+                title="Move up"
                 className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black disabled:opacity-30 cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4" />
@@ -310,7 +316,7 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
                 type="button"
                 disabled={index === localFields.length - 1 || saving}
                 onClick={() => handleMove(index, 1)}
-                title="အောက်သို့ရွှေ့မည်"
+                title="Move down"
                 className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black disabled:opacity-30 cursor-pointer"
               >
                 <ArrowDown className="h-4 w-4" />
@@ -318,7 +324,7 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
               <button
                 type="button"
                 onClick={() => startEdit(f)}
-                title="ပြင်ဆင်မည်"
+                title="Edit field"
                 className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black cursor-pointer"
               >
                 <Pencil className="h-4 w-4" />
@@ -327,7 +333,7 @@ export function FormBuilderTab({ fields }: FormBuilderTabProps) {
                 type="button"
                 disabled={saving}
                 onClick={() => handleDelete(f.id)}
-                title="ဖျက်မည်"
+                title="Delete field"
                 className="rounded-lg p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" />

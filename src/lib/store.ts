@@ -11,7 +11,7 @@ import {
   orderBy,
   where,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from './firebase';
+import { db, isFirebaseConfigured, SUPER_ADMIN_EMAIL } from './firebase';
 import { hashPassword } from './crypto';
 import type {
   AdminAccount,
@@ -21,95 +21,121 @@ import type {
   FormField,
   InterviewInfo,
   SiteSettings,
+  SuperAdminProfile,
   UserProfile,
 } from '../types';
 
+export const DEFAULT_SUPER_ADMIN_PASSWORD_HASH =
+  '59c0e3db8f0a51a67a0f80a337a3e12301d8cc40e50d4a5a346b7f03abfb5b48';
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  logoUrl: '', // Blank by default; Admin uploads custom Logo to Cloudflare R2
-  brandTitle: 'မြန်မာ ဘာဘာ အကယ်ဒမီ',
-  brandSubtitle: 'Myanmar Barber Academy — Barber Agency',
+  logoUrl: '', // Blank by default until Admin uploads a custom logo
+  brandTitle: 'Myanmar Barber Academy',
+  brandSubtitle: 'Professional Barber Recruitment & Placement Agency',
+  termsTitle: 'Applicant Terms & Conditions',
+  termsText: `Welcome to Myanmar Barber Academy Agency. Before submitting your CV application, please read the following terms and conditions carefully:
+
+1. Accuracy of Information
+You confirm that all personal information, work experience, phone number, and documents submitted in this CV form are true, accurate, and complete.
+
+2. One Application Per Account
+Each Gmail account is permitted to submit only one active job application. Submitting duplicate or fraudulent applications may result in account suspension.
+
+3. 3-Stage Placement Process
+- Stage 1 (CV Review): Our administration team will review your CV and notify you by email once accepted.
+- Stage 2 (Interview): When matched with a partner barbershop, you will receive exact interview details via your private account dashboard and Gmail. You agree to attend scheduled interviews punctually and professionally.
+- Stage 3 (Job Placement): Upon passing your interview, your job placement will be confirmed with the partner barbershop.
+
+4. Professional Conduct
+Applicants placed through Myanmar Barber Academy Agency agree to maintain high standards of professionalism, hygiene, and respect at all partner barbershops.
+
+5. Privacy & Data Use
+Your submitted CV details and profile photo will only be shared with verified partner barbershops for recruitment and interview purposes.
+
+By checking the box below and clicking Confirm, you acknowledge that you have read, understood, and agreed to all terms and conditions stated above.`,
 };
 
 export const DEFAULT_FORM_FIELDS: FormField[] = [
   {
     id: 'field_full_name',
-    label: 'အမည်အပြည့်အစုံ',
+    label: 'Full Name',
     type: 'text',
     required: true,
-    placeholder: 'ဥပမာ - မောင်ကျော်ကျော်',
+    placeholder: 'e.g. Kyaw Kyaw',
     order: 0,
     systemKey: 'fullName',
   },
   {
     id: 'field_phone',
-    label: 'ဖုန်းနံပါတ်',
+    label: 'Phone Number',
     type: 'tel',
     required: true,
-    placeholder: 'ဥပမာ - 09-xxxxxxxxx',
+    placeholder: 'e.g. 09-xxxxxxxxx',
     order: 1,
     systemKey: 'phone',
   },
   {
     id: 'field_age',
-    label: 'အသက်',
+    label: 'Age',
     type: 'number',
     required: true,
-    placeholder: 'ဥပမာ - 24',
+    placeholder: 'e.g. 24',
     order: 2,
   },
   {
     id: 'field_address',
-    label: 'နေရပ်လိပ်စာ (မြို့နယ် / မြို့)',
+    label: 'Current Address (Township / City)',
     type: 'text',
     required: true,
-    placeholder: 'ဥပမာ - လှိုင်မြို့နယ်၊ ရန်ကုန်',
+    placeholder: 'e.g. Hlaing Township, Yangon',
     order: 3,
   },
   {
     id: 'field_experience',
-    label: 'ဘာဘာ (Barber) လုပ်သက်အတွေ့အကြုံ',
+    label: 'Barber Work Experience',
     type: 'select',
     required: true,
     options: [
-      'အတွေ့အကြုံမရှိသေး (သင်တန်းဆင်း)',
-      '၆ လ - ၁ နှစ်',
-      '၁ နှစ် - ၃ နှစ်',
-      '၃ နှစ် နှင့် အထက်',
+      'Entry Level / Academy Graduate',
+      '6 Months – 1 Year',
+      '1 – 3 Years',
+      '3+ Years Senior',
     ],
     order: 4,
   },
   {
     id: 'field_skills',
-    label: 'ကျွမ်းကျင်သော ဆံပင်ညှပ်ပညာရပ်များ',
+    label: 'Barbering Skills & Specialties',
     type: 'textarea',
     required: true,
-    placeholder: 'ဥပမာ - Fade, Taper, Scissor Cut, Beard Trim, Hair Styling...',
+    placeholder: 'e.g. Skin Fade, Taper, Scissor Cut, Beard Styling, Hair Coloring...',
     order: 5,
   },
   {
     id: 'field_expected_salary',
-    label: 'မျှော်မှန်းလစာ',
+    label: 'Expected Monthly Salary',
     type: 'text',
     required: false,
-    placeholder: 'ဥပမာ - ၄၀၀,၀၀၀ ကျပ် (သို့) ညှိနှိုင်း',
+    placeholder: 'e.g. 400,000 MMK or Negotiable',
     order: 6,
   },
   {
     id: 'field_cv_file',
-    label: 'သင်တန်းဆင်းလက်မှတ် / လက်ရာပုံ (ရှိပါက)',
+    label: 'Certificate / Portfolio Photo (Optional)',
     type: 'file',
     required: false,
     order: 7,
   },
 ];
 
-// ---- Local Preview Storage Helpers (used ONLY when Firebase .env is not configured yet) ----
+// ---- Local fallback storage helpers ----
 const LS_KEYS = {
-  settings: 'mba_preview_settings',
-  fields: 'mba_preview_form_fields',
-  users: 'mba_preview_users',
-  applications: 'mba_preview_applications',
-  admins: 'mba_preview_admins',
+  settings: 'mba_site_settings',
+  superAdmin: 'mba_super_admin_profile',
+  fields: 'mba_form_fields',
+  users: 'mba_users',
+  applications: 'mba_applications',
+  admins: 'mba_admins',
 };
 
 const localListeners = new Map<string, Set<() => void>>();
@@ -141,7 +167,7 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 // ============================================================================
-// SITE SETTINGS (Logo, Title)
+// SITE SETTINGS
 // ============================================================================
 
 export function subscribeSiteSettings(
@@ -170,8 +196,7 @@ export function subscribeSiteSettings(
 export async function updateSiteSettings(partial: Partial<SiteSettings>): Promise<void> {
   const updated = { ...partial, updatedAt: new Date().toISOString() };
   if (isFirebaseConfigured && db) {
-    const ref = doc(db, 'settings', 'site');
-    await setDoc(ref, updated, { merge: true });
+    await setDoc(doc(db, 'settings', 'site'), updated, { merge: true });
     return;
   }
   const current = readLocal<SiteSettings>(LS_KEYS.settings, DEFAULT_SITE_SETTINGS);
@@ -179,7 +204,57 @@ export async function updateSiteSettings(partial: Partial<SiteSettings>): Promis
 }
 
 // ============================================================================
-// DYNAMIC FORM FIELDS (Admin Managed)
+// SUPER ADMIN PROFILE & PASSWORD
+// ============================================================================
+
+export function getDefaultSuperAdminProfile(): SuperAdminProfile {
+  return {
+    email: SUPER_ADMIN_EMAIL,
+    displayName: 'Super Admin',
+    photoUrl: '',
+    passwordHash: DEFAULT_SUPER_ADMIN_PASSWORD_HASH,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function getSuperAdminProfile(): Promise<SuperAdminProfile> {
+  const fallback = getDefaultSuperAdminProfile();
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'settings', 'superAdmin'));
+      if (snap.exists()) {
+        return { ...fallback, ...(snap.data() as Partial<SuperAdminProfile>) };
+      }
+    } catch {
+      // fall back to default
+    }
+  }
+  return readLocal<SuperAdminProfile>(LS_KEYS.superAdmin, fallback);
+}
+
+export async function updateSuperAdminProfile(
+  updates: Partial<SuperAdminProfile>,
+  newRawPassword?: string
+): Promise<SuperAdminProfile> {
+  const current = await getSuperAdminProfile();
+  const next: SuperAdminProfile = {
+    ...current,
+    ...updates,
+    passwordHash: newRawPassword?.trim()
+      ? await hashPassword(newRawPassword.trim())
+      : current.passwordHash,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, 'settings', 'superAdmin'), next, { merge: true });
+  }
+  writeLocal(LS_KEYS.superAdmin, next);
+  return next;
+}
+
+// ============================================================================
+// DYNAMIC FORM FIELDS
 // ============================================================================
 
 export function subscribeFormFields(
@@ -214,8 +289,10 @@ export function subscribeFormFields(
 export async function saveFormFields(fields: FormField[]): Promise<void> {
   const ordered = fields.map((f, idx) => ({ ...f, order: idx }));
   if (isFirebaseConfigured && db) {
-    const ref = doc(db, 'settings', 'formSchema');
-    await setDoc(ref, { fields: ordered, updatedAt: new Date().toISOString() });
+    await setDoc(doc(db, 'settings', 'formSchema'), {
+      fields: ordered,
+      updatedAt: new Date().toISOString(),
+    });
     return;
   }
   writeLocal(LS_KEYS.fields, ordered);
@@ -246,8 +323,14 @@ export async function upsertUserProfile(profile: UserProfile): Promise<void> {
 }
 
 // ============================================================================
-// APPLICATIONS (1 Gmail / UID = 1 Application)
+// APPLICATIONS — 3-STAGE WORKFLOW + EDIT / BAN / DELETE
 // ============================================================================
+
+export function normalizeStage(status: ApplicationStatus): 'pending' | 'cv_accepted' | 'interview' | 'hired' | 'rejected' {
+  if (status === 'approved') return 'cv_accepted';
+  if (status === 'placed') return 'hired';
+  return status;
+}
 
 export function subscribeUserApplication(
   uid: string,
@@ -280,8 +363,7 @@ export function subscribeAllApplications(
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as ApplicationRecord);
-        callback(list);
+        callback(snap.docs.map((d) => d.data() as ApplicationRecord));
       },
       () => callback([])
     );
@@ -302,7 +384,7 @@ export async function submitApplication(record: ApplicationRecord): Promise<void
   if (isFirebaseConfigured && db) {
     const existing = await getDoc(doc(db, 'applications', record.uid));
     if (existing.exists()) {
-      throw new Error('ဤ Gmail အကောင့်ဖြင့် Form တင်ပြီးသား ဖြစ်ပါသည်။');
+      throw new Error('An application has already been submitted with this Gmail account.');
     }
     await setDoc(doc(db, 'applications', record.uid), record);
     return;
@@ -310,7 +392,7 @@ export async function submitApplication(record: ApplicationRecord): Promise<void
 
   const apps = readLocal<Record<string, ApplicationRecord>>(LS_KEYS.applications, {});
   if (apps[record.uid]) {
-    throw new Error('ဤ Gmail အကောင့်ဖြင့် Form တင်ပြီးသား ဖြစ်ပါသည်။');
+    throw new Error('An application has already been submitted with this Gmail account.');
   }
   apps[record.uid] = record;
   writeLocal(LS_KEYS.applications, apps);
@@ -331,14 +413,42 @@ export async function updateApplication(
   }
 }
 
-export async function approveApplication(
+/** Stage 1: Confirm & Accept CV */
+export async function acceptApplicationCv(
   uid: string,
   emailSent: boolean
 ): Promise<void> {
   await updateApplication(uid, {
-    status: 'approved' as ApplicationStatus,
+    status: 'cv_accepted',
     approvedAt: new Date().toISOString(),
     approvalEmailSent: emailSent,
+  });
+}
+
+/** Stage 2: Schedule Interview */
+export async function assignInterview(
+  uid: string,
+  interview: InterviewInfo,
+  emailSent: boolean
+): Promise<void> {
+  await updateApplication(uid, {
+    status: 'interview',
+    interview,
+    interviewEmailSent: emailSent,
+  });
+}
+
+/** Stage 3: Confirm Hired / Job Placed */
+export async function markApplicantHired(
+  uid: string,
+  companyName: string,
+  emailSent: boolean
+): Promise<void> {
+  await updateApplication(uid, {
+    status: 'hired',
+    placedAt: new Date().toISOString(),
+    placedCompany: companyName,
+    hiredEmailSent: emailSent,
   });
 }
 
@@ -349,29 +459,43 @@ export async function setApplicantGrade(
   await updateApplication(uid, { grade });
 }
 
-export async function assignInterview(
+export async function toggleBanApplicant(
   uid: string,
-  interview: InterviewInfo
+  banned: boolean,
+  banReason = ''
 ): Promise<void> {
-  await updateApplication(uid, {
-    status: 'interview' as ApplicationStatus,
-    interview,
-  });
+  await updateApplication(uid, { banned, banReason });
+  if (isFirebaseConfigured && db) {
+    try {
+      await setDoc(
+        doc(db, 'users', uid),
+        { banned, banReason, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+    } catch {
+      // user doc may not exist separately
+    }
+  } else {
+    const users = readLocal<Record<string, UserProfile>>(LS_KEYS.users, {});
+    if (users[uid]) {
+      users[uid] = { ...users[uid], banned, banReason };
+      writeLocal(LS_KEYS.users, users);
+    }
+  }
 }
 
-export async function markApplicantPlaced(
-  uid: string,
-  companyName?: string
-): Promise<void> {
-  await updateApplication(uid, {
-    status: 'placed' as ApplicationStatus,
-    placedAt: new Date().toISOString(),
-    ...(companyName ? { placedCompany: companyName } : {}),
-  });
+export async function deleteApplicantRecord(uid: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'applications', uid));
+    return;
+  }
+  const apps = readLocal<Record<string, ApplicationRecord>>(LS_KEYS.applications, {});
+  delete apps[uid];
+  writeLocal(LS_KEYS.applications, apps);
 }
 
 // ============================================================================
-// ADMIN ACCOUNTS & RBAC (Super Admin Managed)
+// ADMIN ACCOUNTS & RBAC
 // ============================================================================
 
 export function subscribeAdmins(
@@ -389,8 +513,7 @@ export function subscribeAdmins(
   }
 
   const emit = () => {
-    const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);
-    callback(admins);
+    callback(readLocal<AdminAccount[]>(LS_KEYS.admins, []));
   };
   emit();
   return subscribeLocal(LS_KEYS.admins, emit);
@@ -414,7 +537,7 @@ export async function createAdminAccount(
     );
     const snap = await getDocs(q);
     if (!snap.empty) {
-      throw new Error('ဤ Username သည် အသုံးပြုပြီးသား ဖြစ်နေပါသည်။');
+      throw new Error('This username is already taken.');
     }
     await setDoc(doc(db, 'admins', full.id), full);
     return;
@@ -422,7 +545,7 @@ export async function createAdminAccount(
 
   const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);
   if (admins.some((a) => a.username === full.username)) {
-    throw new Error('ဤ Username သည် အသုံးပြုပြီးသား ဖြစ်နေပါသည်။');
+    throw new Error('This username is already taken.');
   }
   writeLocal(LS_KEYS.admins, [full, ...admins]);
 }
@@ -443,8 +566,10 @@ export async function updateAdminAccount(
   }
 
   const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);
-  const next = admins.map((a) => (a.id === id ? { ...a, ...finalUpdates } : a));
-  writeLocal(LS_KEYS.admins, next);
+  writeLocal(
+    LS_KEYS.admins,
+    admins.map((a) => (a.id === id ? { ...a, ...finalUpdates } : a))
+  );
 }
 
 export async function deleteAdminAccount(id: string): Promise<void> {
@@ -459,27 +584,37 @@ export async function deleteAdminAccount(id: string): Promise<void> {
   );
 }
 
+export async function findAdminByEmailOrUsername(
+  identifier: string
+): Promise<AdminAccount | null> {
+  const clean = identifier.trim().toLowerCase();
+  if (isFirebaseConfigured && db) {
+    const byUser = await getDocs(
+      query(collection(db, 'admins'), where('username', '==', clean))
+    );
+    if (!byUser.empty) return byUser.docs[0].data() as AdminAccount;
+
+    const byEmail = await getDocs(
+      query(collection(db, 'admins'), where('email', '==', clean))
+    );
+    if (!byEmail.empty) return byEmail.docs[0].data() as AdminAccount;
+    return null;
+  }
+
+  const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);
+  return (
+    admins.find((a) => a.username === clean || a.email?.toLowerCase() === clean) ||
+    null
+  );
+}
+
 export async function verifyAdminCredentials(
   username: string,
   password: string
 ): Promise<AdminAccount | null> {
-  const cleanUser = username.trim().toLowerCase();
+  const clean = username.trim().toLowerCase();
   const hash = await hashPassword(password);
-
-  if (isFirebaseConfigured && db) {
-    const q = query(
-      collection(db, 'admins'),
-      where('username', '==', cleanUser)
-    );
-    const snap = await getDocs(q);
-    if (snap.empty) return null;
-    const found = snap.docs[0].data() as AdminAccount;
-    if (!found.active || found.passwordHash !== hash) return null;
-    return found;
-  }
-
-  const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);
-  const found = admins.find((a) => a.username === cleanUser);
+  const found = await findAdminByEmailOrUsername(clean);
   if (!found || !found.active || found.passwordHash !== hash) return null;
   return found;
 }

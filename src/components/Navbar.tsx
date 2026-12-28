@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Bell, LogOut, User as UserIcon } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bell, LogOut, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { subscribeUserApplication } from '../lib/store';
 import type { ApplicationRecord } from '../types';
-import { isFirebaseConfigured } from '../lib/firebase';
 
-export function Navbar() {
+interface NavbarProps {
+  showBack?: boolean;
+  backTo?: string;
+  backLabel?: string;
+}
+
+export function Navbar({ showBack = false, backTo, backLabel = 'Back' }: NavbarProps) {
   const { user, logoutUser } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [myApp, setMyApp] = useState<ApplicationRecord | null>(null);
 
   useEffect(() => {
@@ -21,29 +27,46 @@ export function Navbar() {
 
   const hasInterviewNotif = Boolean(myApp?.interview);
 
-  return (
-    <header className="w-full border-b border-neutral-200 bg-white">
-      {!isFirebaseConfigured && (
-        <div className="bg-neutral-100 border-b border-neutral-200 px-4 py-1.5 text-center text-xs text-neutral-700">
-          Local Preview Mode — Firebase & Cloudflare R2 keys မထည့်ရသေးပါ (`.env` ထည့်ပြီးပါက Live Database ဖြင့် အလိုအလျောက် ချိတ်ဆက်ပါမည်)
-        </div>
-      )}
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
-        <Link
-          to="/"
-          className="text-sm font-semibold tracking-tight text-black hover:opacity-75 transition-opacity"
-        >
-          မြန်မာ ဘာဘာ အကယ်ဒမီ
-        </Link>
+  const handleBack = () => {
+    if (backTo) {
+      navigate(backTo);
+    } else if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
 
-        <nav className="flex items-center gap-3">
+  return (
+    <header className="sticky top-0 z-30 w-full border-b border-neutral-200/80 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="flex items-center gap-3 min-w-0">
+          {showBack && (
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black hover:border-black hover:bg-neutral-50 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{backLabel}</span>
+            </button>
+          )}
+          <Link
+            to="/"
+            className="truncate text-sm font-bold tracking-tight text-black hover:opacity-75 transition-opacity sm:text-base"
+          >
+            Myanmar Barber Academy
+          </Link>
+        </div>
+
+        <nav className="flex shrink-0 items-center gap-2 sm:gap-3">
           {user ? (
             <>
               <Link
                 to="/profile"
-                className={`relative inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${
                   location.pathname === '/profile'
-                    ? 'border-black bg-black text-white'
+                    ? 'border-black bg-black text-white shadow-sm'
                     : 'border-neutral-300 bg-white text-black hover:border-black'
                 }`}
               >
@@ -51,37 +74,42 @@ export function Navbar() {
                   <img
                     src={user.photoUrl}
                     alt={user.displayName}
-                    className="h-5 w-5 rounded-full object-cover"
+                    className="h-5 w-5 rounded-full object-cover ring-1 ring-neutral-200"
                   />
                 ) : (
                   <UserIcon className="h-4 w-4" />
                 )}
-                <span className="max-w-[120px] truncate">{user.displayName}</span>
+                <span className="hidden max-w-[110px] truncate sm:inline">
+                  {user.displayName}
+                </span>
+                <span className="sm:hidden">Profile</span>
                 {hasInterviewNotif && (
                   <span
-                    title="Interview ရှိပါသည်"
-                    className="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                    title="Interview Scheduled"
+                    className="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
                   >
                     <Bell className="h-2.5 w-2.5" />
-                    Interview
+                    <span className="hidden sm:inline">Interview</span>
                   </span>
                 )}
               </Link>
 
               <button
+                type="button"
                 onClick={() => logoutUser()}
                 title="Sign Out"
-                className="inline-flex items-center gap-1 rounded-full border border-neutral-200 p-2 text-neutral-600 hover:border-black hover:text-black transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-black hover:text-black transition-colors cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
               </button>
             </>
           ) : (
             <Link
               to="/apply"
-              className="rounded-full border border-neutral-300 px-4 py-1.5 text-xs font-medium text-black hover:border-black transition-colors"
+              className="rounded-full bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 transition-colors"
             >
-              Gmail ဖြင့် ဝင်ရန်
+              Sign In
             </Link>
           )}
         </nav>

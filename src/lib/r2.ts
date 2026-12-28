@@ -1,9 +1,9 @@
+import type { InterviewInfo } from '../types';
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 /**
- * Uploads an image or file to Cloudflare R2 via `/api/upload` Pages Function.
- * Returns the public R2 URL to store in Firebase Firestore.
- * Falls back to compressed base64 data URL only in local dev preview when Pages Functions aren't running.
+ * Uploads an image or file to media storage via `/api/upload` and returns its URL.
  */
 export async function uploadFileToR2(
   file: File,
@@ -20,16 +20,15 @@ export async function uploadFileToR2(
     });
 
     if (res.ok) {
-      const data = (await res.json()) as { url?: string; error?: string };
+      const data = (await res.json()) as { url?: string };
       if (data.url) {
         return data.url;
       }
     }
   } catch {
-    // Pages Function not available locally (vite dev without wrangler pages dev)
+    // Fallback below only for local dev without API server
   }
 
-  // Fallback for local preview mode so user can test UI before Cloudflare R2 deployment
   return await fileToDataUrl(file);
 }
 
@@ -37,39 +36,70 @@ function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onerror = () => reject(new Error('Could not read the selected file.'));
     reader.readAsDataURL(file);
   });
 }
 
-/**
- * Triggers the Cloudflare Pages Function `/api/send-email` (Resend API)
- * to notify the applicant's Gmail when Admin approves their form.
- */
-export async function sendApprovalEmail(params: {
-  toEmail: string;
-  applicantName: string;
-}): Promise<{ sent: boolean; message: string }> {
+export interface SendEmailResult {
+  sent: boolean;
+  message: string;
+}
+
+async function postEmail(payload: Record<string, unknown>): Promise<SendEmailResult> {
   try {
     const res = await fetch(`${API_BASE}/api/send-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify(payload),
     });
 
     if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: string };
       return {
         sent: false,
-        message: err.error || 'Email service not configured yet',
+        message: 'Status updated, but email notification could not be delivered.',
       };
     }
 
-    return { sent: true, message: 'Approval email sent successfully' };
+    return { sent: true, message: 'Email notification sent successfully.' };
   } catch {
     return {
       sent: false,
-      message: 'Local preview mode: Email will send automatically when deployed on Cloudflare Pages with Resend API key.',
+      message: 'Connection error while sending email notification.',
     };
   }
+}
+
+export async function sendCvAcceptedEmail(params: {
+  toEmail: string;
+  applicantName: string;
+}): Promise<SendEmailResult> {
+  return postEmail({ type: 'cv_accepted', ...params });
+}
+
+export async function sendInterviewEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  interview: Pick<
+    InterviewInfo,
+    'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes'
+  >;
+}): Promise<SendEmailResult> {
+  return postEmail({ type: 'interview', ...params });
+}
+
+export async function sendHiredEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  hiredCompany?: string;
+}): Promise<SendEmailResult> {
+  return postEmail({ type: 'hired', ...params });
+}
+
+export async function sendPasswordResetCodeEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  resetCode: string;
+}): Promise<SendEmailResult> {
+  return postEmail({ type: 'password_reset', ...params });
 }

@@ -1,30 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Ban,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  FileText,
   FileUp,
+  KeyRound,
   Loader2,
   Lock,
   Send,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../contexts/AuthContext';
-import { isFirebaseConfigured } from '../lib/firebase';
 import { uploadFileToR2 } from '../lib/r2';
+import { toSafeErrorMessage } from '../lib/errors';
 import {
+  DEFAULT_SITE_SETTINGS,
   subscribeFormFields,
+  subscribeSiteSettings,
   subscribeUserApplication,
   submitApplication,
   upsertUserProfile,
 } from '../lib/store';
-import type { ApplicationRecord, FormField, FormFieldType } from '../types';
+import type {
+  ApplicationRecord,
+  FormField,
+  FormFieldType,
+  SiteSettings,
+} from '../types';
 
 export function ApplyPage() {
-  const { user, loading, signInWithGoogle, signInPreviewUser, refreshUserProfile } =
-    useAuth();
+  const {
+    user,
+    loading,
+    signInWithGoogle,
+    signInWithEmailPassword,
+    requestUserPasswordReset,
+    refreshUserProfile,
+  } = useAuth();
   const [fields, setFields] = useState<FormField[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [existingApp, setExistingApp] = useState<ApplicationRecord | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(true);
 
@@ -33,18 +52,46 @@ export function ApplyPage() {
   const [profilePhotoPreview, setProfilePhotoPreview] = useState<string>('');
   const [fileUploads, setFileUploads] = useState<Record<string, File>>({});
 
+  // Terms & Conditions Pop-up Modal state
+  const [showTermsModal, setShowTermsModal] = useState(false);
+  const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const termsScrollRef = useRef<HTMLDivElement | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [infoNotice, setInfoNotice] = useState('');
 
-  // Preview login inputs (only used if Firebase .env is not set yet)
-  const [previewEmail, setPreviewEmail] = useState('');
-  const [previewName, setPreviewName] = useState('');
+  // Optional Email/Password & Forgot Password login
+  const [showEmailLogin, setShowEmailLogin] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
-    return subscribeFormFields(setFields);
+    const unsubFields = subscribeFormFields(setFields);
+    const unsubSite = subscribeSiteSettings(setSiteSettings);
+    return () => {
+      unsubFields();
+      unsubSite();
+    };
   }, []);
+
+  // If the terms text fits without scrolling, unlock immediately after render
+  useEffect(() => {
+    if (!showTermsModal) return;
+    const el = termsScrollRef.current;
+    if (!el) return;
+    const checkScroll = () => {
+      if (el.scrollHeight <= el.clientHeight + 8) {
+        setHasScrolledToBottom(true);
+      }
+    };
+    const timer = window.setTimeout(checkScroll, 60);
+    return () => window.clearTimeout(timer);
+  }, [showTermsModal, siteSettings.termsText]);
 
   useEffect(() => {
     if (!user) {
@@ -67,30 +114,46 @@ export function ApplyPage() {
 
   const handleGoogleSignIn = async () => {
     setError('');
+    setInfoNotice('');
     setSigningIn(true);
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Google ဖြင့် ဝင်ရောက်ရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ခဲ့ပါသည်။'
-      );
+      setError(toSafeErrorMessage(err, 'Connection error. Unable to sign in.'));
     } finally {
       setSigningIn(false);
     }
   };
 
-  const handlePreviewSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!previewEmail.trim() || !previewEmail.includes('@')) {
-      setError('မှန်ကန်သော Gmail လိပ်စာ ထည့်သွင်းပါ။');
+    setError('');
+    setInfoNotice('');
+    setSigningIn(true);
+    try {
+      await signInWithEmailPassword(loginEmail, loginPassword);
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Invalid email or password.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail.trim()) {
+      setError('Please enter your email address first.');
       return;
     }
     setError('');
+    setInfoNotice('');
     setSigningIn(true);
     try {
-      await signInPreviewUser(previewEmail, previewName);
+      await requestUserPasswordReset(loginEmail);
+      setInfoNotice('Password reset instructions have been sent to your email.');
+      setShowForgot(false);
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error. Unable to send reset email.'));
     } finally {
       setSigningIn(false);
     }
@@ -103,40 +166,58 @@ export function ApplyPage() {
     setProfilePhotoPreview(URL.createObjectURL(file));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleOpenTerms = (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     setError('');
 
-    if (!profilePhotoFile && !profilePhotoPreview) {
-      setError('ကျေးဇူးပြု၍ ကိုယ်ပိုင် Profile ပုံ တင်ပေးပါ။');
+    if (user.banned) {
+      setError('Your account has been restricted from submitting applications.');
       return;
     }
 
-    // Validate required dynamic fields
+    if (!profilePhotoFile && !profilePhotoPreview) {
+      setError('Please upload your profile photo.');
+      return;
+    }
+
     for (const f of fields) {
       if (f.required) {
         if (f.type === 'file') {
           if (!fileUploads[f.id] && !answers[f.id]) {
-            setError(`"${f.label}" ဖိုင်ကို တင်ပေးပါ။`);
+            setError(`Please upload a file for "${f.label}".`);
             return;
           }
         } else if (!answers[f.id]?.trim()) {
-          setError(`"${f.label}" ကို ဖြည့်သွင်းပေးပါ။`);
+          setError(`Please fill in "${f.label}".`);
           return;
         }
       }
     }
 
+    setHasScrolledToBottom(false);
+    setAgreedToTerms(false);
+    setShowTermsModal(true);
+  };
+
+  const handleTermsScroll = () => {
+    const el = termsScrollRef.current;
+    if (!el) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 10) {
+      setHasScrolledToBottom(true);
+    }
+  };
+
+  const performFinalSubmit = async () => {
+    if (!user || !hasScrolledToBottom || !agreedToTerms) return;
+    setError('');
     setSubmitting(true);
     try {
-      // 1. Upload profile photo to Cloudflare R2
       let finalPhotoUrl = profilePhotoPreview;
       if (profilePhotoFile) {
         finalPhotoUrl = await uploadFileToR2(profilePhotoFile, 'profiles');
       }
 
-      // 2. Upload any file fields to Cloudflare R2
       const finalAnswers: Record<string, string> = { ...answers };
       const answerLabels: Record<string, string> = {};
       const answerTypes: Record<string, FormFieldType> = {};
@@ -145,22 +226,20 @@ export function ApplyPage() {
         answerLabels[f.id] = f.label;
         answerTypes[f.id] = f.type;
         if (f.type === 'file' && fileUploads[f.id]) {
-          const uploadedUrl = await uploadFileToR2(
+          finalAnswers[f.id] = await uploadFileToR2(
             fileUploads[f.id],
             'attachments'
           );
-          finalAnswers[f.id] = uploadedUrl;
         }
       }
 
-      // Extract Applicant Name & Phone cleanly for Admin summary view
       const nameField =
         fields.find((f) => f.systemKey === 'fullName') ||
-        fields.find((f) => f.label.includes('အမည်') || f.label.toLowerCase().includes('name')) ||
+        fields.find((f) => f.label.toLowerCase().includes('name')) ||
         fields[0];
       const phoneField =
         fields.find((f) => f.systemKey === 'phone') ||
-        fields.find((f) => f.type === 'tel' || f.label.includes('ဖုန်း'));
+        fields.find((f) => f.type === 'tel' || f.label.toLowerCase().includes('phone'));
 
       const applicantName =
         (nameField ? finalAnswers[nameField.id]?.trim() : '') ||
@@ -185,7 +264,6 @@ export function ApplyPage() {
 
       await submitApplication(record);
 
-      // Keep user profile photo & display name synced
       await upsertUserProfile({
         ...user,
         displayName: applicantName || user.displayName,
@@ -194,12 +272,12 @@ export function ApplyPage() {
       });
       await refreshUserProfile();
 
+      setShowTermsModal(false);
       setSubmittedSuccess(true);
     } catch (err) {
+      setShowTermsModal(false);
       setError(
-        err instanceof Error
-          ? err.message
-          : 'အချက်အလက် ပေးပို့ရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ခဲ့ပါသည်။'
+        toSafeErrorMessage(err, 'Connection error while submitting your application. Please try again.')
       );
     } finally {
       setSubmitting(false);
@@ -208,169 +286,231 @@ export function ApplyPage() {
 
   return (
     <div className="min-h-screen bg-white text-black">
-      <Navbar />
+      <Navbar showBack backTo="/" backLabel="Home" />
 
-      <main className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-12">
         {loading || checkingExisting ? (
           <div className="flex flex-col items-center justify-center py-24 text-neutral-500">
             <Loader2 className="h-7 w-7 animate-spin text-black" />
-            <p className="mt-3 text-sm">ခဏစောင့်ပါ...</p>
+            <p className="mt-3 text-sm font-medium">Loading...</p>
           </div>
         ) : !user ? (
-          /* Step 1: Gmail Login Gate */
-          <div className="mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50">
-              <Lock className="h-5 w-5 text-black" />
+          /* Step 1: Easy Gmail Sign-In Gate */
+          <div className="card-elevated mx-auto max-w-md rounded-2xl p-7 text-center sm:p-8 animate-fade-in">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-black text-white">
+              <Lock className="h-5 w-5" />
             </div>
-            <h1 className="mt-5 text-xl font-bold text-black">
-              Gmail ဖြင့် လော့ဂ်အင်ဝင်ပါ
-            </h1>
+            <h1 className="mt-5 text-xl font-bold text-black">Sign In to Apply</h1>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600">
-              အလုပ်လျှောက်လွှာ Form ဖြည့်ရန်အတွက် မိမိ၏ Gmail အကောင့်ဖြင့် ဝင်ရောက်ရန် လိုအပ်ပါသည်။
-              Gmail အကောင့်တစ်ခုလျှင် Form တစ်စောင်သာ တင်သွင်းနိုင်ပါသည်။
+              Sign in with your Gmail account to fill out the application form. Each Gmail account can submit one CV application.
             </p>
 
             {error && (
-              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
                 {error}
               </div>
             )}
+            {infoNotice && (
+              <div className="mt-4 rounded-xl border border-black bg-neutral-50 px-3.5 py-2.5 text-xs font-medium text-black">
+                {infoNotice}
+              </div>
+            )}
 
-            {isFirebaseConfigured ? (
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={signingIn}
+              className="mt-6 flex w-full items-center justify-center gap-3 rounded-full bg-black px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-neutral-800 disabled:opacity-50 transition-all cursor-pointer"
+            >
+              {signingIn ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24">
+                  <path
+                    fill="currentColor"
+                    d="M21.35 11.1h-9.18v2.98h5.27c-.23 1.47-1.72 4.31-5.27 4.31-3.17 0-5.76-2.62-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.14 14.69 3.2 12.17 3.2 7.18 3.2 3.14 7.25 3.14 12.53s4.04 9.33 9.03 9.33c5.21 0 8.67-3.66 8.67-8.82 0-.59-.07-1.3-.19-1.94z"
+                  />
+                </svg>
+              )}
+              <span>Continue with Google (Gmail)</span>
+            </button>
+
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-neutral-200" />
               <button
-                onClick={handleGoogleSignIn}
-                disabled={signingIn}
-                className="mt-6 flex w-full items-center justify-center gap-3 rounded-full bg-black px-6 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 transition-colors cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setShowEmailLogin(!showEmailLogin);
+                  setShowForgot(false);
+                }}
+                className="text-[11px] font-semibold text-neutral-500 hover:text-black cursor-pointer"
               >
-                {signingIn ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <svg className="h-4 w-4" viewBox="0 0 24 24">
-                    <path
-                      fill="currentColor"
-                      d="M21.35 11.1h-9.18v2.98h5.27c-.23 1.47-1.72 4.31-5.27 4.31-3.17 0-5.76-2.62-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.14 14.69 3.2 12.17 3.2 7.18 3.2 3.14 7.25 3.14 12.53s4.04 9.33 9.03 9.33c5.21 0 8.67-3.66 8.67-8.82 0-.59-.07-1.3-.19-1.94z"
-                    />
-                  </svg>
-                )}
-                <span>Google (Gmail) ဖြင့် ဆက်လက်လုပ်ဆောင်မည်</span>
+                {showEmailLogin ? 'Hide Email Login' : 'Use Email & Password'}
               </button>
-            ) : (
-              <form onSubmit={handlePreviewSignIn} className="mt-6 space-y-3 text-left">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-700">
-                    Gmail လိပ်စာ (Preview စမ်းသပ်ရန်)
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={previewEmail}
-                    onChange={(e) => setPreviewEmail(e.target.value)}
-                    placeholder="example@gmail.com"
-                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-                  />
+              <div className="h-px flex-1 bg-neutral-200" />
+            </div>
+
+            {showEmailLogin && !showForgot && (
+              <form onSubmit={handleEmailSignIn} className="space-y-3 text-left">
+                <input
+                  type="email"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="Email address"
+                  className="w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                />
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgot(true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black cursor-pointer"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    Forgot password?
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={signingIn}
+                    className="rounded-full border border-black bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                  >
+                    Sign In
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-neutral-700">
-                    အမည်
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={previewName}
-                    onChange={(e) => setPreviewName(e.target.value)}
-                    placeholder="ဥပမာ - မောင်မောင်"
-                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-                  />
+              </form>
+            )}
+
+            {showForgot && (
+              <form onSubmit={handleForgotPassword} className="space-y-3 text-left">
+                <p className="text-xs text-neutral-600">
+                  Enter your email address and we will send you a password reset link.
+                </p>
+                <input
+                  type="email"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="your.email@gmail.com"
+                  className="w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                />
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgot(false)}
+                    className="text-xs text-neutral-500 hover:text-black cursor-pointer"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={signingIn}
+                    className="rounded-full bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-neutral-800 cursor-pointer"
+                  >
+                    Send Reset Email
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  disabled={signingIn}
-                  className="mt-2 w-full rounded-full bg-black px-6 py-3 text-sm font-semibold text-white hover:bg-neutral-800 cursor-pointer"
-                >
-                  Gmail ဖြင့် ဝင်မည် (Preview Mode)
-                </button>
               </form>
             )}
           </div>
+        ) : user.banned || existingApp?.banned ? (
+          /* Banned User Notice */
+          <div className="card-elevated mx-auto max-w-md rounded-2xl p-8 text-center animate-fade-in">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+              <Ban className="h-6 w-6" />
+            </div>
+            <h1 className="mt-5 text-xl font-bold text-black">Account Restricted</h1>
+            <p className="mt-2 text-sm text-neutral-600">
+              Your account is currently suspended from applying. Please contact the Myanmar Barber Academy administration for assistance.
+            </p>
+          </div>
         ) : submittedSuccess ? (
-          /* Success Screen after submission */
-          <div className="mx-auto max-w-md rounded-2xl border border-black bg-white p-8 text-center">
+          /* Submission Confirmation */
+          <div className="card-elevated mx-auto max-w-md rounded-2xl border-black p-8 text-center animate-scale-in">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-black text-white">
               <CheckCircle2 className="h-7 w-7" />
             </div>
             <h1 className="mt-5 text-2xl font-bold text-black">
-              အချက်အလက် ပေးပို့ပြီးပါပြီ
+              Application Submitted
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-neutral-600">
-              သင်၏ အလုပ်လျှောက်လွှာကို Admin ထံသို့ အောင်မြင်စွာ ပေးပို့ပြီးပါပြီ။
-              Admin မှ Approve ပေးပြီးပါက သင်၏ Gmail ({user.email}) သို့ အကြောင်းကြားစာ
-              ပေးပို့မည်ဖြစ်ပြီး Profile စာမျက်နှာတွင်လည်း အခြေအနေကို အချိန်မရွေး ကြည့်ရှုနိုင်ပါသည်။
+              Your CV details have been sent to our recruitment team. You will receive an email at{' '}
+              <strong className="text-black">{user.email}</strong> once your CV is accepted, and you can track all 3 stages in your Profile.
             </p>
             <div className="mt-7 flex flex-col gap-3">
               <Link
                 to="/profile"
                 className="w-full rounded-full bg-black px-6 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 transition-colors"
               >
-                ကျွန်ုပ်၏ Profile နှင့် အခြေအနေ ကြည့်မည်
+                Go to My Profile & Status
               </Link>
               <Link
                 to="/"
-                className="w-full rounded-full border border-neutral-300 px-6 py-3 text-sm font-medium text-black hover:border-black transition-colors"
+                className="w-full rounded-full border border-neutral-300 px-6 py-3 text-sm font-semibold text-black hover:border-black transition-colors"
               >
-                ပင်မစာမျက်နှာသို့ ပြန်သွားမည်
+                Back to Home
               </Link>
             </div>
           </div>
         ) : existingApp ? (
-          /* Already submitted (1 Gmail = 1 Form enforcement) */
-          <div className="mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center">
+          /* Already Submitted */
+          <div className="card-elevated mx-auto max-w-md rounded-2xl p-8 text-center animate-fade-in">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-neutral-100 text-black">
               <UserCheck className="h-6 w-6" />
             </div>
             <h1 className="mt-5 text-xl font-bold text-black">
-              Form တင်သွင်းပြီးသား ဖြစ်ပါသည်
+              Application Already Submitted
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600">
-              <strong>{user.email}</strong> ဖြင့် အလုပ်လျှောက်လွှာ Form တစ်စောင် တင်သွင်းထားပြီး
-              ဖြစ်ပါသည်။ Gmail အကောင့်တစ်ခုလျှင် Form တစ်ခုသာ ဖြည့်သွင်းနိုင်ပါသည်။
+              You have already submitted an application using <strong>{user.email}</strong>. Each Gmail account is limited to one application.
             </p>
             <Link
               to="/profile"
               className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-black px-6 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 transition-colors"
             >
-              ဖြည့်သွင်းထားသော အချက်အလက်များ ကြည့်မည်
+              View My Application & Status
             </Link>
           </div>
         ) : (
           /* Dynamic Application Form */
-          <div>
-            <div className="mb-8 border-b border-neutral-200 pb-6">
-              <h1 className="text-2xl font-bold text-black">
-                ဘာဘာ အလုပ်လျှောက်လွှာ (CV Form)
+          <div className="animate-fade-in">
+            <div className="mb-7 border-b border-neutral-200 pb-5">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">
+                Myanmar Barber Academy
+              </div>
+              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-black">
+                Barber CV Application Form
               </h1>
-              <p className="mt-1.5 text-sm text-neutral-600">
-                လျှောက်ထားသူ Gmail: <span className="font-medium text-black">{user.email}</span>
+              <p className="mt-1.5 text-xs text-neutral-600">
+                Signed in as <span className="font-semibold text-black">{user.email}</span>
               </p>
             </div>
 
             {error && (
-              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
                 {error}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Mandatory Profile Photo Upload */}
-              <div className="rounded-xl border border-neutral-200 p-5">
-                <label className="block text-sm font-semibold text-black">
-                  ကိုယ်ပိုင် Profile ပုံ <span className="text-red-600">*</span>
+            <form onSubmit={handleOpenTerms} className="space-y-6">
+              {/* Profile Photo Upload */}
+              <div className="card-elevated rounded-2xl p-5">
+                <label className="block text-sm font-bold text-black">
+                  Profile Photo <span className="text-red-600">*</span>
                 </label>
                 <p className="mt-1 text-xs text-neutral-500">
-                  သင်၏ မျက်နှာကြည်လင်ပြတ်သားသော ဓာတ်ပုံကို ထည့်သွင်းပေးပါ။
+                  Upload a clear, recent portrait photo of yourself.
                 </p>
 
                 <div className="mt-4 flex items-center gap-5">
-                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-300 bg-neutral-50">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
                     {profilePhotoPreview ? (
                       <img
                         src={profilePhotoPreview}
@@ -381,123 +521,208 @@ export function ApplyPage() {
                       <Camera className="h-6 w-6 text-neutral-400" />
                     )}
                   </div>
-                  <div>
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-neutral-50 transition-colors">
-                      <FileUp className="h-3.5 w-3.5" />
-                      <span>{profilePhotoPreview ? 'ပုံပြောင်းမည်' : 'ပုံရွေးချယ်မည်'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleProfilePhotoChange}
-                        className="hidden"
-                      />
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-black bg-white px-4 py-2.5 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors">
+                    <FileUp className="h-3.5 w-3.5" />
+                    <span>{profilePhotoPreview ? 'Change Photo' : 'Upload Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProfilePhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Dynamic Form Fields */}
+              <div className="card-elevated space-y-5 rounded-2xl p-5 sm:p-6">
+                {fields.map((field) => (
+                  <div key={field.id} className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                      {field.label}{' '}
+                      {field.required && <span className="text-red-600">*</span>}
                     </label>
+
+                    {field.type === 'textarea' ? (
+                      <textarea
+                        rows={4}
+                        required={field.required}
+                        placeholder={field.placeholder || ''}
+                        value={answers[field.id] || ''}
+                        onChange={(e) =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            [field.id]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none"
+                      />
+                    ) : field.type === 'select' ? (
+                      <select
+                        required={field.required}
+                        value={answers[field.id] || ''}
+                        onChange={(e) =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            [field.id]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">-- Select an option --</option>
+                        {(field.options || []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'file' ? (
+                      <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50/50 p-4">
+                        <label className="flex cursor-pointer items-center justify-between gap-3">
+                          <span className="truncate text-xs text-neutral-600">
+                            {fileUploads[field.id]?.name ||
+                              'Choose an image or PDF file (max 10MB)'}
+                          </span>
+                          <span className="shrink-0 rounded-full border border-black bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors">
+                            Choose File
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                setFileUploads((prev) => ({ ...prev, [field.id]: f }));
+                              }
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <input
+                        type={field.type}
+                        required={field.required}
+                        placeholder={field.placeholder || ''}
+                        value={answers[field.id] || ''}
+                        onChange={(e) =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            [field.id]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-black px-6 py-4 text-sm font-semibold text-white shadow-md shadow-black/10 hover:bg-neutral-800 disabled:opacity-50 transition-all cursor-pointer"
+              >
+                <Send className="h-4 w-4" />
+                <span>Submit CV Application</span>
+              </button>
+            </form>
+
+            {/* Terms & Conditions Scroll-to-Bottom Pop-up Modal */}
+            {showTermsModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div className="animate-scale-in flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-black text-white">
+                        <FileText className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-extrabold text-black">
+                          {siteSettings.termsTitle || 'Applicant Terms & Conditions'}
+                        </h2>
+                        <p className="text-[11px] text-neutral-500">
+                          Read and scroll to the bottom to continue
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowTermsModal(false)}
+                      className="rounded-full p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Scrollable Terms Box */}
+                  <div
+                    ref={termsScrollRef}
+                    onScroll={handleTermsScroll}
+                    className="max-h-72 overflow-y-auto bg-neutral-50/70 px-5 py-4 text-xs leading-relaxed text-neutral-800 whitespace-pre-wrap"
+                  >
+                    {siteSettings.termsText || DEFAULT_SITE_SETTINGS.termsText}
+                  </div>
+
+                  {/* Scroll Indicator + Acknowledgement Checkbox + Confirm */}
+                  <div className="border-t border-neutral-200 bg-white p-5 space-y-4">
+                    {!hasScrolledToBottom && (
+                      <div className="flex items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] font-semibold text-neutral-600">
+                        <ChevronDown className="h-3.5 w-3.5 animate-bounce" />
+                        <span>Please scroll down to the bottom to read all terms first</span>
+                      </div>
+                    )}
+
+                    <label
+                      className={`flex items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+                        hasScrolledToBottom
+                          ? 'cursor-pointer border-neutral-300 bg-white hover:border-black'
+                          : 'cursor-not-allowed border-neutral-200 bg-neutral-100 opacity-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!hasScrolledToBottom}
+                        checked={agreedToTerms}
+                        onChange={(e) => setAgreedToTerms(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-black"
+                      />
+                      <span className="text-xs font-semibold text-black">
+                        I have read, understood, and agree to all Terms &amp; Conditions above.
+                      </span>
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowTermsModal(false)}
+                        className="rounded-full border border-neutral-300 px-5 py-2.5 text-xs font-semibold text-neutral-700 hover:border-black hover:text-black cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!hasScrolledToBottom || !agreedToTerms || submitting}
+                        onClick={performFinalSubmit}
+                        className="inline-flex items-center gap-2 rounded-full bg-black px-6 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 transition-colors cursor-pointer"
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Submitting...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Confirm &amp; Submit</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-
-              {/* Admin-configured Dynamic Form Fields */}
-              {fields.map((field) => (
-                <div key={field.id} className="space-y-1.5">
-                  <label className="block text-sm font-semibold text-black">
-                    {field.label}{' '}
-                    {field.required && <span className="text-red-600">*</span>}
-                  </label>
-
-                  {field.type === 'textarea' ? (
-                    <textarea
-                      rows={4}
-                      required={field.required}
-                      placeholder={field.placeholder || ''}
-                      value={answers[field.id] || ''}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({
-                          ...prev,
-                          [field.id]: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none"
-                    />
-                  ) : field.type === 'select' ? (
-                    <select
-                      required={field.required}
-                      value={answers[field.id] || ''}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({
-                          ...prev,
-                          [field.id]: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black focus:border-black focus:outline-none"
-                    >
-                      <option value="">-- ရွေးချယ်ပါ --</option>
-                      {(field.options || []).map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.type === 'file' ? (
-                    <div className="rounded-xl border border-dashed border-neutral-300 p-4">
-                      <label className="flex cursor-pointer items-center justify-between gap-3">
-                        <span className="truncate text-xs text-neutral-600">
-                          {fileUploads[field.id]?.name ||
-                            'ဖိုင် သို့မဟုတ် ပုံ ရွေးချယ်ပါ (JPG, PNG, PDF)'}
-                        </span>
-                        <span className="shrink-0 rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-medium text-black hover:border-black">
-                          ဖိုင်ရွေးမည်
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,.pdf"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) {
-                              setFileUploads((prev) => ({ ...prev, [field.id]: f }));
-                            }
-                          }}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  ) : (
-                    <input
-                      type={field.type}
-                      required={field.required}
-                      placeholder={field.placeholder || ''}
-                      value={answers[field.id] || ''}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({
-                          ...prev,
-                          [field.id]: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none"
-                    />
-                  )}
-                </div>
-              ))}
-
-              <div className="pt-4">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-black px-6 py-4 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>ပေးပို့နေပါသည်...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-4 w-4" />
-                      <span>Confirm — အချက်အလက် ပေးပို့မည်</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+            )}
           </div>
         )}
       </main>
