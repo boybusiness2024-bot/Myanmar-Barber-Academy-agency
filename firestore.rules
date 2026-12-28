@@ -55,13 +55,16 @@ service cloud.firestore {
     //   - answers: map (required, max 50 keys; admin-editable)
     //   - answerLabels: map (required, max 50 keys, immutable)
     //   - answerTypes: map (optional, max 50 keys, immutable)
-    //   - status: string (required, enum: pending|cv_accepted|approved|interview|hired|placed|rejected; must be 'pending' on create)
+    //   - status: string (required, enum: pending|cv_accepted|approved|interview|interview_failed|hired|placed|rejected; must be 'pending' on create)
     //   - grade: null | string (required, null or enum: A|B|C; must be null on create)
     //   - submittedAt: string (required, ISO 8601 date string, max 64 chars, immutable)
     //   - approvedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
     //   - approvalEmailSent: bool (optional; admin-only)
     //   - interview: map (optional, validated InterviewInfo map; admin-only)
     //   - interviewEmailSent: bool (optional; admin-only)
+    //   - interviewCount: int (optional, 0..100; admin-only)
+    //   - interviewHistory: list (optional, max 50 InterviewHistoryItem maps; admin-only)
+    //   - lastInterviewRemark: string (optional, 0..1000 chars; admin-only)
     //   - placedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
     //   - placedCompany: string (optional, 1..200 chars; admin-only)
     //   - hiredEmailSent: bool (optional; admin-only)
@@ -322,6 +325,7 @@ service cloud.firestore {
           'status', 'grade', 'submittedAt',
           'approvedAt', 'approvalEmailSent',
           'interview', 'interviewEmailSent',
+          'interviewCount', 'interviewHistory', 'lastInterviewRemark',
           'placedAt', 'placedCompany', 'hiredEmailSent',
           'banned', 'banReason'
         ]) &&
@@ -340,7 +344,7 @@ service cloud.firestore {
         (!('answerTypes' in data) || (data.answerTypes is map && data.answerTypes.size() <= 50)) &&
         data.status in [
           'pending', 'cv_accepted', 'approved', 'interview',
-          'hired', 'placed', 'rejected'
+          'interview_failed', 'hired', 'placed', 'rejected'
         ] &&
         (data.grade == null || data.grade in ['A', 'B', 'C']) &&
         isValidDateString(data.submittedAt) &&
@@ -348,6 +352,9 @@ service cloud.firestore {
         (!('approvalEmailSent' in data) || data.approvalEmailSent is bool) &&
         (!('interview' in data) || isValidInterview(data.interview)) &&
         (!('interviewEmailSent' in data) || data.interviewEmailSent is bool) &&
+        (!('interviewCount' in data) || (data.interviewCount is int && data.interviewCount >= 0 && data.interviewCount <= 100)) &&
+        (!('interviewHistory' in data) || isValidList(data.interviewHistory, 50)) &&
+        (!('lastInterviewRemark' in data) || isStringInRange(data.lastInterviewRemark, 0, 1000)) &&
         (!('placedAt' in data) || isValidDateString(data.placedAt)) &&
         (!('placedCompany' in data) || isStringInRange(data.placedCompany, 1, 200)) &&
         (!('hiredEmailSent' in data) || data.hiredEmailSent is bool) &&
@@ -454,6 +461,9 @@ service cloud.firestore {
         request.resource.data.grade == null &&
         !('interview' in request.resource.data) &&
         !('interviewEmailSent' in request.resource.data) &&
+        !('interviewCount' in request.resource.data) &&
+        !('interviewHistory' in request.resource.data) &&
+        !('lastInterviewRemark' in request.resource.data) &&
         !('approvedAt' in request.resource.data) &&
         !('approvalEmailSent' in request.resource.data) &&
         !('placedAt' in request.resource.data) &&
@@ -478,6 +488,7 @@ service cloud.firestore {
             'status', 'grade', 'submittedAt',
             'approvedAt', 'approvalEmailSent',
             'interview', 'interviewEmailSent',
+            'interviewCount', 'interviewHistory', 'lastInterviewRemark',
             'placedAt', 'placedCompany', 'hiredEmailSent',
             'banned', 'banReason'
           ]) &&
@@ -489,6 +500,7 @@ service cloud.firestore {
             'applicantName', 'phone', 'answers',
             'status', 'grade', 'interview',
             'approvedAt', 'approvalEmailSent', 'interviewEmailSent',
+            'interviewCount', 'interviewHistory', 'lastInterviewRemark',
             'placedAt', 'placedCompany', 'hiredEmailSent',
             'banned', 'banReason'
           ]) &&

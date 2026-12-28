@@ -96,6 +96,15 @@ export async function sendHiredEmail(params: {
   return postEmail({ type: 'hired', ...params });
 }
 
+export async function sendInterviewFailedEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  companyName?: string;
+  remark?: string;
+}): Promise<SendEmailResult> {
+  return postEmail({ type: 'interview_failed', ...params });
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

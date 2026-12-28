@@ -116,9 +116,22 @@ export type ApplicationStatus =
   | 'cv_accepted'
   | 'approved'
   | 'interview'
+  | 'interview_failed'
   | 'hired'
   | 'placed'
   | 'rejected';
+
+export interface InterviewHistoryItem {
+  companyName: string;
+  position: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  outcome: 'failed' | 'passed';
+  remark?: string;
+  recordedAt: string;
+  recordedBy: string;
+}
 
 export interface InterviewInfo {
   companyName: string;
@@ -149,6 +162,9 @@ export interface ApplicationRecord {
   approvalEmailSent?: boolean;
   interview?: InterviewInfo;
   interviewEmailSent?: boolean;
+  interviewCount?: number;
+  interviewHistory?: InterviewHistoryItem[];
+  lastInterviewRemark?: string;
   placedAt?: string;
   placedCompany?: string;
   hiredEmailSent?: boolean;

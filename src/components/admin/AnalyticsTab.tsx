@@ -74,6 +74,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
     'Interview Position',
     'Interview Date',
     'Interview Time',
+    'Interviews Attended',
+    'Last Interview Remark',
     'Hired Company',
     'Banned',
   ];
@@ -85,6 +87,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
         ? 'Stage 3: Hired'
         : stage === 'interview'
         ? 'Stage 2: Interview'
+        : stage === 'interview_failed'
+        ? 'Stage 1 (Interview Not Passed)'
         : stage === 'cv_accepted'
         ? 'Stage 1: CV Accepted'
         : stage === 'rejected'
@@ -102,6 +106,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
       app.interview?.position || '',
       app.interview?.date || '',
       app.interview ? `${app.interview.startTime} - ${app.interview.endTime}` : '',
+      app.interviewCount || app.interviewHistory?.length || 0,
+      app.lastInterviewRemark || '',
       app.placedCompany || '',
       app.banned ? 'Yes' : 'No',
     ]
@@ -171,7 +177,13 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
   const stats = useMemo(() => {
     const total = filteredApps.length;
     const pending = filteredApps.filter((a) => normalizeStage(a.status) === 'pending').length;
-    const stage1 = filteredApps.filter((a) => normalizeStage(a.status) === 'cv_accepted').length;
+    const stage1 = filteredApps.filter((a) => {
+      const st = normalizeStage(a.status);
+      return st === 'cv_accepted' || st === 'interview_failed';
+    }).length;
+    const failedInterviews = filteredApps.filter(
+      (a) => normalizeStage(a.status) === 'interview_failed'
+    ).length;
     const stage2 = filteredApps.filter((a) => normalizeStage(a.status) === 'interview').length;
     const stage3 = filteredApps.filter((a) => normalizeStage(a.status) === 'hired').length;
     const unplaced = total - stage3;
@@ -186,6 +198,7 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       total,
       pending,
       stage1,
+      failedInterviews,
       stage2,
       stage3,
       unplaced,
@@ -474,7 +487,9 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
             <CheckCircle2 className="h-4 w-4 text-black" />
           </div>
           <div className="mt-3 text-3xl font-extrabold text-black">{stats.stage1}</div>
-          <div className="mt-1 text-[11px] text-neutral-500">Ready for interview</div>
+          <div className="mt-1 text-[11px] text-neutral-500">
+            Not Passed: {stats.failedInterviews}
+          </div>
         </div>
 
         <div className="card-elevated rounded-2xl p-5">

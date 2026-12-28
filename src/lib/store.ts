@@ -19,6 +19,7 @@ import type {
   ApplicationRecord,
   ApplicationStatus,
   FormField,
+  InterviewHistoryItem,
   InterviewInfo,
   SiteSettings,
   SuperAdminProfile,
@@ -326,7 +327,9 @@ export async function upsertUserProfile(profile: UserProfile): Promise<void> {
 // APPLICATIONS — 3-STAGE WORKFLOW + EDIT / BAN / DELETE
 // ============================================================================
 
-export function normalizeStage(status: ApplicationStatus): 'pending' | 'cv_accepted' | 'interview' | 'hired' | 'rejected' {
+export function normalizeStage(
+  status: ApplicationStatus
+): 'pending' | 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'rejected' {
   if (status === 'approved') return 'cv_accepted';
   if (status === 'placed') return 'hired';
   return status;
@@ -438,17 +441,66 @@ export async function assignInterview(
   });
 }
 
-/** Stage 3: Confirm Hired / Job Placed */
-export async function markApplicantHired(
-  uid: string,
-  companyName: string,
-  emailSent: boolean
+/** Stage 3 (Failed): Mark Interview Not Passed — returns applicant to Stage 1 pool with interview count & history */
+export async function markInterviewFailed(
+  app: ApplicationRecord,
+  remark: string,
+  recordedBy: string
 ): Promise<void> {
-  await updateApplication(uid, {
+  const prevHistory: InterviewHistoryItem[] = Array.isArray(app.interviewHistory)
+    ? app.interviewHistory
+    : [];
+  const nextCount = (app.interviewCount || prevHistory.length) + 1;
+  const entry: InterviewHistoryItem = {
+    companyName: app.interview?.companyName || 'Partner Barbershop',
+    position: app.interview?.position || 'Barber',
+    date: app.interview?.date || new Date().toISOString().slice(0, 10),
+    startTime: app.interview?.startTime || '',
+    endTime: app.interview?.endTime || '',
+    outcome: 'failed',
+    remark: remark.trim() || 'Did not pass interview',
+    recordedAt: new Date().toISOString(),
+    recordedBy,
+  };
+
+  await updateApplication(app.uid, {
+    status: 'interview_failed',
+    interviewCount: nextCount,
+    interviewHistory: [entry, ...prevHistory],
+    lastInterviewRemark: entry.remark,
+  });
+}
+
+/** Stage 3 (Passed): Confirm Hired / Job Placed */
+export async function markApplicantHired(
+  app: ApplicationRecord,
+  companyName: string,
+  emailSent: boolean,
+  recordedBy: string
+): Promise<void> {
+  const prevHistory: InterviewHistoryItem[] = Array.isArray(app.interviewHistory)
+    ? app.interviewHistory
+    : [];
+  const nextCount = (app.interviewCount || prevHistory.length) + 1;
+  const entry: InterviewHistoryItem = {
+    companyName,
+    position: app.interview?.position || 'Barber',
+    date: app.interview?.date || new Date().toISOString().slice(0, 10),
+    startTime: app.interview?.startTime || '',
+    endTime: app.interview?.endTime || '',
+    outcome: 'passed',
+    remark: 'Passed interview & hired',
+    recordedAt: new Date().toISOString(),
+    recordedBy,
+  };
+
+  await updateApplication(app.uid, {
     status: 'hired',
     placedAt: new Date().toISOString(),
     placedCompany: companyName,
     hiredEmailSent: emailSent,
+    interviewCount: nextCount,
+    interviewHistory: [entry, ...prevHistory],
   });
 }
 

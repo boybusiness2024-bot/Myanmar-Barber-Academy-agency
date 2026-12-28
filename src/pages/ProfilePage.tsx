@@ -159,7 +159,13 @@ export function ProfilePage() {
 
   const stage = myApp ? normalizeStage(myApp.status) : null;
   const stageIndex =
-    stage === 'hired' ? 3 : stage === 'interview' ? 2 : stage === 'cv_accepted' ? 1 : 0;
+    stage === 'hired'
+      ? 3
+      : stage === 'interview'
+      ? 2
+      : stage === 'cv_accepted' || stage === 'interview_failed'
+      ? 1
+      : 0;
 
   return (
     <div className="min-h-screen bg-white text-black">
@@ -211,6 +217,8 @@ export function ProfilePage() {
                         ? 'Congratulations — You Have Been Hired!'
                         : stage === 'interview'
                         ? 'Stage 2: Interview Scheduled'
+                        : stage === 'interview_failed'
+                        ? 'Interview Not Passed — Active in Stage 1'
                         : stage === 'cv_accepted'
                         ? 'Stage 1: Your CV Has Been Accepted'
                         : 'Pending Admin Review'}
@@ -221,6 +229,8 @@ export function ProfilePage() {
                       ? 'Stage 3 / 3 — Hired'
                       : stage === 'interview'
                       ? 'Stage 2 / 3 — Interview'
+                      : stage === 'interview_failed'
+                      ? `Stage 1 • ${myApp.interviewCount || 1} Interview(s) Attended`
                       : stage === 'cv_accepted'
                       ? 'Stage 1 / 3 — CV Accepted'
                       : 'Under Review'}
@@ -268,6 +278,13 @@ export function ProfilePage() {
                     );
                   })}
                 </div>
+
+                {stage === 'interview_failed' && (
+                  <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                    <strong>Interview Update:</strong> You were not selected in your recent interview (Interviews attended: {myApp.interviewCount || 1}). Your CV remains active in <strong>Stage 1</strong> for upcoming barbershop opportunities.
+                    {myApp.lastInterviewRemark ? ` Remark: ${myApp.lastInterviewRemark}` : ''}
+                  </div>
+                )}
 
                 {stage === 'hired' && (
                   <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">

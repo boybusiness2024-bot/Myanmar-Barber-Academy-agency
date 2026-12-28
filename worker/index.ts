@@ -10,9 +10,11 @@ const ALLOWED_FOLDERS = new Set(['logos', 'profiles', 'attachments']);
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 interface EmailPayload {
-  type?: 'cv_accepted' | 'interview' | 'hired' | 'password_reset';
+  type?: 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'password_reset';
   toEmail?: string;
   applicantName?: string;
+  companyName?: string;
+  remark?: string;
   interview?: {
     companyName: string;
     position: string;
@@ -52,6 +54,27 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
           </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
             You can also view these details anytime inside your private Account Profile on the Myanmar Barber Academy portal.
+          </p>
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'interview_failed') {
+    const shop = payload.companyName || 'our partner barbershop';
+    return {
+      subject: 'Interview Result Update | Myanmar Barber Academy',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Interview Result Update</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 16px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Thank you for attending your recent interview at <strong>${shop}</strong>. Unfortunately, you were not selected for this position at this time.
+          </p>
+          ${payload.remark ? `<div style="background: #fafafa; border-left: 4px solid #737373; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; color: #404040;"><strong>Remark:</strong> ${payload.remark}</div>` : ''}
+          <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
+            Your CV remains active in <strong>Stage 1 (CV Accepted)</strong>, and our team will continue matching you with upcoming barbershop interview opportunities.
           </p>
         </div>
       `,

@@ -25,6 +25,7 @@ import {
   sendCvAcceptedEmail,
   sendHiredEmail,
   sendInterviewEmail,
+  sendInterviewFailedEmail,
 } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 import {
@@ -32,6 +33,7 @@ import {
   assignInterview,
   deleteApplicantRecord,
   markApplicantHired,
+  markInterviewFailed,
   normalizeStage,
   setApplicantGrade,
   toggleBanApplicant,
@@ -56,7 +58,14 @@ const GRADE_TABS: {
   { key: 'UNASSIGNED', label: 'Unassigned' },
 ];
 
-type StageFilter = 'ALL' | 'pending' | 'cv_accepted' | 'interview' | 'hired' | 'banned';
+type StageFilter =
+  | 'ALL'
+  | 'pending'
+  | 'cv_accepted'
+  | 'interview'
+  | 'interview_failed'
+  | 'hired'
+  | 'banned';
 
 export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const { adminSession, hasPermission } = useAuth();
@@ -74,6 +83,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const [grading, setGrading] = useState(false);
   const [sendingInterview, setSendingInterview] = useState(false);
   const [hiring, setHiring] = useState(false);
+  const [failingInterview, setFailingInterview] = useState(false);
+  const [failRemark, setFailRemark] = useState('');
   const [banning, setBanning] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -108,6 +119,10 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
 
       if (stageFilter === 'banned') {
         if (!app.banned) return false;
+      } else if (stageFilter === 'cv_accepted') {
+        // Applicants who did not pass an interview remain active in Stage 1 (CV Accepted)
+        const st = normalizeStage(app.status);
+        if (st !== 'cv_accepted' && st !== 'interview_failed') return false;
       } else if (stageFilter !== 'ALL') {
         if (normalizeStage(app.status) !== stageFilter) return false;
       }
@@ -151,6 +166,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     setEndTime(app.interview?.endTime || '12:00');
     setNotes(app.interview?.notes || '');
     setHiredCompany(app.placedCompany || app.interview?.companyName || '');
+    setFailRemark('');
   };
 
   const liveSelected = selected
@@ -227,7 +243,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
-  // Stage 3: Confirm Hired / Placed
+  // Stage 3 (Passed): Confirm Hired / Placed
   const handleMarkHired = async () => {
     if (!liveSelected) return;
     const finalShop =
@@ -241,7 +257,12 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         applicantName: liveSelected.applicantName,
         hiredCompany: finalShop,
       });
-      await markApplicantHired(liveSelected.uid, finalShop, emailRes.sent);
+      await markApplicantHired(
+        liveSelected,
+        finalShop,
+        emailRes.sent,
+        adminSession?.displayName || 'Admin'
+      );
       setActionNotice(
         emailRes.sent
           ? `Stage 3 complete: Marked as Hired at ${finalShop} and congratulatory email sent.`
@@ -251,6 +272,42 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       setActionError(toSafeErrorMessage(err, 'Connection error while confirming hire.'));
     } finally {
       setHiring(false);
+    }
+  };
+
+  // Stage 3 (Not Passed): Mark Interview Failed — keeps applicant in Stage 1 pool with interview count remark
+  const handleMarkInterviewFailed = async () => {
+    if (!liveSelected) return;
+    setFailingInterview(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      const remarkText = failRemark.trim() || 'Did not pass interview';
+      await markInterviewFailed(
+        liveSelected,
+        remarkText,
+        adminSession?.displayName || 'Admin'
+      );
+      const emailRes = await sendInterviewFailedEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        companyName: liveSelected.interview?.companyName,
+        remark: remarkText,
+      });
+      setFailRemark('');
+      const newCount =
+        (liveSelected.interviewCount || liveSelected.interviewHistory?.length || 0) + 1;
+      setActionNotice(
+        emailRes.sent
+          ? `Recorded as Interview Not Passed (Total Interviews: ${newCount}). Applicant remains available in Stage 1 and was notified by email.`
+          : `Recorded as Interview Not Passed (Total Interviews: ${newCount}). Applicant remains available in Stage 1.`
+      );
+    } catch (err) {
+      setActionError(
+        toSafeErrorMessage(err, 'Connection error while recording interview result.')
+      );
+    } finally {
+      setFailingInterview(false);
     }
   };
 
@@ -355,6 +412,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         </span>
       );
     }
+    if (st === 'interview_failed') {
+      return (
+        <span className="rounded-full border border-amber-600 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+          Stage 1 • Interview Not Passed
+        </span>
+      );
+    }
     if (st === 'cv_accepted') {
       return (
         <span className="rounded-full border border-black bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-black">
@@ -429,8 +493,9 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
           >
             <option value="ALL">All Stages</option>
             <option value="pending">Pending Review</option>
-            <option value="cv_accepted">Stage 1: CV Accepted</option>
+            <option value="cv_accepted">Stage 1: CV Accepted (Active Pool)</option>
             <option value="interview">Stage 2: Interview Scheduled</option>
+            <option value="interview_failed">Interview Not Passed</option>
             <option value="hired">Stage 3: Hired / Placed</option>
             <option value="banned">Banned Users</option>
           </select>
@@ -495,8 +560,17 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                     <Phone className="h-3 w-3 shrink-0 text-neutral-400" />
                     <span className="truncate">{app.phone}</span>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {stageBadge(app)}
+                    {((app.interviewCount || 0) > 0 ||
+                      (app.interviewHistory?.length || 0) > 0) && (
+                      <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2 py-0.5 text-[10px] font-bold text-neutral-800">
+                        Remark: {app.interviewCount || app.interviewHistory?.length}{' '}
+                        {(app.interviewCount || app.interviewHistory?.length) === 1
+                          ? 'Interview'
+                          : 'Interviews'}
+                      </span>
+                    )}
                     <span className="text-[11px] text-neutral-400">
                       {new Date(app.submittedAt).toLocaleDateString('en-US')}
                     </span>
@@ -972,19 +1046,21 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                 </form>
               )}
 
-              {/* STAGE 3: Confirm Hired / Job Placed */}
+              {/* STAGE 3: Interview Outcome — Passed (Hired) OR Not Passed */}
               {hasPermission('manage_hiring') && (
                 <div
-                  className={`rounded-2xl border p-4 ${
+                  className={`space-y-4 rounded-2xl border p-4 ${
                     liveStage === 'interview'
                       ? 'border-black bg-white'
                       : 'border-neutral-200 bg-neutral-50'
                   }`}
                 >
                   <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                    Stage 3 — Final Placement
+                    Stage 3 — Interview Outcome
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
+
+                  {/* Option A: Passed -> Hired */}
+                  <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-4">
                     <div className="flex-1 min-w-[200px]">
                       <div className="text-sm font-bold text-black">
                         Passed Interview — Confirm Hired
@@ -1014,6 +1090,81 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                           : 'Confirm Hired & Notify'}
                       </span>
                     </button>
+                  </div>
+
+                  {/* Option B: Did Not Pass Interview -> Keeps in Stage 1 with Interview Count Remark */}
+                  {liveStage !== 'hired' && (
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="flex-1 min-w-[200px]">
+                        <div className="text-sm font-bold text-amber-800">
+                          Did Not Pass Interview
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-neutral-500">
+                          Moves applicant to &quot;Interview Not Passed&quot; while keeping them active in Stage 1 with an interview count remark.
+                        </p>
+                        <input
+                          type="text"
+                          value={failRemark}
+                          onChange={(e) => setFailRemark(e.target.value)}
+                          placeholder="Optional remark (e.g. Needs more fade practice)"
+                          className="mt-2 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleMarkInterviewFailed}
+                        disabled={failingInterview || liveStage === 'pending'}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-amber-600 bg-amber-50 px-5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        {failingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>Mark Interview Not Passed</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Interview History & Remark Log */}
+              {liveSelected.interviewHistory && liveSelected.interviewHistory.length > 0 && (
+                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-600">
+                      Interview History &amp; Remarks
+                    </span>
+                    <span className="rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      Total Interviews: {liveSelected.interviewCount || liveSelected.interviewHistory.length}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {liveSelected.interviewHistory.map((item, idx) => (
+                      <div
+                        key={`${item.recordedAt}_${idx}`}
+                        className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-black">
+                            {item.companyName} — {item.position}
+                          </div>
+                          <div className="text-[11px] text-neutral-500">
+                            {item.date} {item.startTime ? `(${item.startTime}–${item.endTime})` : ''}
+                          </div>
+                          {item.remark && (
+                            <div className="mt-1 text-[11px] text-neutral-700">
+                              Remark: {item.remark}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            item.outcome === 'passed'
+                              ? 'bg-emerald-700 text-white'
+                              : 'border border-amber-600 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {item.outcome === 'passed' ? 'Passed' : 'Not Passed'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
