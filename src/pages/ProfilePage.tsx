@@ -7,14 +7,20 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   FileText,
+  History,
   KeyRound,
   Loader2,
   Mail,
   Save,
+  Settings,
   User as UserIcon,
+  X,
+  XCircle,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../contexts/AuthContext';
@@ -52,6 +58,11 @@ export function ProfilePage() {
   } = useAuth();
   const [myApp, setMyApp] = useState<ApplicationRecord | null>(null);
   const [appLoading, setAppLoading] = useState(true);
+
+  // Compact Profile Settings Modal (Photo, Name, Change Password, Forgot Password)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'password'>('profile');
+  const [cvExpanded, setCvExpanded] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
@@ -167,11 +178,16 @@ export function ProfilePage() {
       ? 1
       : 0;
 
+  const history = myApp?.interviewHistory || [];
+  const totalInterviews = myApp?.interviewCount || history.length;
+  const passedCount = history.filter((h) => h.outcome === 'passed').length;
+  const failedCount = history.filter((h) => h.outcome === 'failed').length;
+
   return (
     <div className="min-h-screen bg-white text-black">
       <Navbar showBack backTo="/" backLabel="Home" />
 
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         {loading || appLoading ? (
           <div className="flex justify-center py-24">
             <Loader2 className="h-7 w-7 animate-spin text-black" />
@@ -189,14 +205,70 @@ export function ProfilePage() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-7 animate-fade-in">
+          <div className="space-y-5 animate-fade-in">
+            {/* Compact Profile Header Card (Click "Profile Settings" to edit Photo, Name & Password) */}
+            <section className="card-elevated flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
+                  {user.photoUrl ? (
+                    <img
+                      src={user.photoUrl}
+                      alt={user.displayName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <UserIcon className="h-7 w-7 text-neutral-400" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h1 className="truncate text-lg font-extrabold text-black">
+                    {user.displayName}
+                  </h1>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-neutral-500">
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{user.email}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-bold text-black">
+                      <History className="h-3 w-3" />
+                      Interviews Attended: {totalInterviews}
+                    </span>
+                    {passedCount > 0 && (
+                      <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                        Passed: {passedCount}
+                      </span>
+                    )}
+                    {failedCount > 0 && (
+                      <span className="rounded-full border border-amber-500 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        Not Passed: {failedCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(true);
+                  setSaveMessage('');
+                  setPasswordMsg('');
+                  setPasswordErr('');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>Profile &amp; Password</span>
+              </button>
+            </section>
+
             {/* Banned Banner */}
             {(user.banned || myApp?.banned) && (
-              <div className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-800">
+              <div className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-red-800">
                 <Ban className="mt-0.5 h-5 w-5 shrink-0" />
                 <div>
                   <h3 className="text-sm font-bold">Account Suspended</h3>
-                  <p className="mt-1 text-xs">
+                  <p className="mt-0.5 text-xs">
                     Your account has been restricted by administration.
                     {myApp?.banReason ? ` Reason: ${myApp.banReason}` : ''}
                   </p>
@@ -204,90 +276,74 @@ export function ProfilePage() {
               </div>
             )}
 
-            {/* 3-Stage Application Progress Stepper */}
-            {myApp && (
-              <section className="card-elevated rounded-2xl p-6">
+            {/* 3-Step Application Progress */}
+            {myApp ? (
+              <section className="card-elevated rounded-2xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">
-                      Application Progress
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                      Application Status • Applied {formatDateTime(myApp.submittedAt)}
                     </div>
-                    <h2 className="mt-0.5 text-lg font-bold text-black">
+                    <h2 className="mt-0.5 text-base font-bold text-black">
                       {stage === 'hired'
                         ? 'Congratulations — You Have Been Hired!'
                         : stage === 'interview'
-                        ? 'Stage 2: Interview Scheduled'
+                        ? 'Step 2: Upcoming Interview Scheduled'
                         : stage === 'interview_failed'
-                        ? 'Interview Not Passed — Active in Stage 1'
+                        ? 'Step 1: Active for Next Interview'
                         : stage === 'cv_accepted'
-                        ? 'Stage 1: Your CV Has Been Accepted'
+                        ? 'Step 1: Your CV Has Been Accepted'
                         : 'Pending Admin Review'}
                     </h2>
                   </div>
-                  <span className="rounded-full bg-black px-3.5 py-1 text-xs font-bold text-white">
+                  <span className="rounded-full bg-black px-3 py-1 text-[11px] font-bold text-white">
                     {stage === 'hired'
-                      ? 'Stage 3 / 3 — Hired'
+                      ? 'Step 3 — Hired'
                       : stage === 'interview'
-                      ? 'Stage 2 / 3 — Interview'
+                      ? 'Step 2 — Interview'
                       : stage === 'interview_failed'
-                      ? `Stage 1 • ${myApp.interviewCount || 1} Interview(s) Attended`
+                      ? 'Step 1 — Ready for Re-Interview'
                       : stage === 'cv_accepted'
-                      ? 'Stage 1 / 3 — CV Accepted'
+                      ? 'Step 1 — CV Accepted'
                       : 'Under Review'}
                   </span>
                 </div>
 
-                {/* Visual 3-Step Bar */}
-                <div className="mt-6 grid grid-cols-3 gap-3">
+                {/* Compact 3-Step Bar */}
+                <div className="mt-4 grid grid-cols-3 gap-2.5">
                   {[
-                    { num: 1, title: 'CV Accepted', desc: 'Reviewed & confirmed' },
-                    { num: 2, title: 'Interview', desc: 'Shop interview set' },
-                    { num: 3, title: 'Hired / Placed', desc: 'Job confirmed' },
+                    { num: 1, title: 'CV Accepted' },
+                    { num: 2, title: 'Interview' },
+                    { num: 3, title: 'Hired' },
                   ].map((step) => {
                     const done = stageIndex >= step.num;
                     return (
                       <div
                         key={step.num}
-                        className={`rounded-xl border p-3.5 transition-all ${
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 ${
                           done
                             ? 'border-black bg-black text-white'
                             : 'border-neutral-200 bg-neutral-50 text-neutral-400'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold uppercase">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase opacity-70">
                             Step {step.num}
-                          </span>
-                          {done ? (
-                            <CheckCircle2 className="h-4 w-4 text-white" />
-                          ) : (
-                            <Clock className="h-3.5 w-3.5" />
-                          )}
+                          </div>
+                          <div className="text-xs font-bold">{step.title}</div>
                         </div>
-                        <div className="mt-2 text-xs font-bold sm:text-sm">
-                          {step.title}
-                        </div>
-                        <div
-                          className={`mt-0.5 hidden text-[11px] sm:block ${
-                            done ? 'text-neutral-300' : 'text-neutral-400'
-                          }`}
-                        >
-                          {step.desc}
-                        </div>
+                        {done ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                        )}
                       </div>
                     );
                   })}
                 </div>
 
-                {stage === 'interview_failed' && (
-                  <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
-                    <strong>Interview Update:</strong> You were not selected in your recent interview (Interviews attended: {myApp.interviewCount || 1}). Your CV remains active in <strong>Stage 1</strong> for upcoming barbershop opportunities.
-                    {myApp.lastInterviewRemark ? ` Remark: ${myApp.lastInterviewRemark}` : ''}
-                  </div>
-                )}
-
                 {stage === 'hired' && (
-                  <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+                  <div className="mt-3.5 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
                     <Briefcase className="h-4 w-4 shrink-0" />
                     <span>
                       Job Placement Confirmed
@@ -296,70 +352,58 @@ export function ProfilePage() {
                     </span>
                   </div>
                 )}
+
+                {stage === 'interview_failed' && (
+                  <div className="mt-3.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                    Your recent interview was not passed. Your CV remains active in{' '}
+                    <strong>Step 1</strong> for upcoming barbershop interviews.
+                  </div>
+                )}
               </section>
+            ) : (
+              <div className="card-elevated rounded-2xl p-8 text-center">
+                <FileText className="mx-auto h-8 w-8 text-neutral-300" />
+                <p className="mt-3 text-sm text-neutral-600">
+                  You have not submitted a CV application yet.
+                </p>
+                <Link
+                  to="/apply"
+                  className="mt-4 inline-flex rounded-full bg-black px-6 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                >
+                  Fill Out CV Form
+                </Link>
+              </div>
             )}
 
-            {/* Private Interview Notification Card (ONLY visible to this user) */}
-            {myApp?.interview && (
-              <section className="rounded-2xl border-2 border-black bg-neutral-50 p-6 shadow-sm">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black text-white">
-                    <Bell className="h-5 w-5" />
+            {/* Active / Upcoming Interview Card (only when currently scheduled in Step 2) */}
+            {myApp?.interview && stage === 'interview' && (
+              <section className="rounded-2xl border-2 border-black bg-neutral-50 p-5 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black text-white">
+                    <Bell className="h-4 w-4" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-widest text-neutral-500">
-                      Private Notification
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
+                      Upcoming Interview
                     </div>
-                    <h2 className="mt-0.5 text-xl font-extrabold text-black">
-                      Interview Scheduled
+                    <h2 className="text-base font-extrabold text-black">
+                      {myApp.interview.companyName} — {myApp.interview.position}
                     </h2>
-                    <p className="mt-1 text-xs text-neutral-600">
-                      You have been assigned an interview. Please review the details below carefully.
-                    </p>
-
-                    <div className="mt-4 grid grid-cols-1 gap-3.5 rounded-xl border border-neutral-200 bg-white p-4 sm:grid-cols-2">
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase text-neutral-400">
-                          Shop / Company
-                        </div>
-                        <div className="mt-0.5 text-sm font-bold text-black">
-                          {myApp.interview.companyName}
-                        </div>
+                    <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-xl border border-neutral-200 bg-white p-3.5 text-xs sm:grid-cols-2">
+                      <div className="flex items-center gap-2 font-semibold text-black">
+                        <Calendar className="h-3.5 w-3.5 text-neutral-500" />
+                        <span>Date: {myApp.interview.date}</span>
                       </div>
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase text-neutral-400">
-                          Position
-                        </div>
-                        <div className="mt-0.5 text-sm font-bold text-black">
-                          {myApp.interview.position}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase text-neutral-400">
-                          Date
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-black">
-                          <Calendar className="h-3.5 w-3.5" />
-                          {myApp.interview.date}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase text-neutral-400">
-                          Time
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-black">
-                          <Clock className="h-3.5 w-3.5" />
-                          {myApp.interview.startTime} – {myApp.interview.endTime}
-                        </div>
+                      <div className="flex items-center gap-2 font-semibold text-black">
+                        <Clock className="h-3.5 w-3.5 text-neutral-500" />
+                        <span>
+                          Time: {myApp.interview.startTime} – {myApp.interview.endTime}
+                        </span>
                       </div>
                       {myApp.interview.notes && (
-                        <div className="border-t border-neutral-100 pt-2.5 sm:col-span-2">
-                          <div className="text-[11px] font-semibold uppercase text-neutral-400">
-                            Location / Additional Notes
-                          </div>
-                          <div className="mt-0.5 text-sm text-neutral-800">
-                            {myApp.interview.notes}
-                          </div>
+                        <div className="border-t border-neutral-100 pt-2 text-neutral-700 sm:col-span-2">
+                          <strong className="text-black">Location / Notes:</strong>{' '}
+                          {myApp.interview.notes}
                         </div>
                       )}
                     </div>
@@ -368,28 +412,183 @@ export function ProfilePage() {
               </section>
             )}
 
-            {/* Personal Profile Customization */}
-            <section className="card-elevated rounded-2xl p-6">
-              <h2 className="text-lg font-bold text-black">Personal Profile</h2>
-              <p className="mt-1 text-xs text-neutral-500">
-                Customize your profile photo and display name anytime.
-              </p>
-
-              <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
-                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
-                    {photoPreview ? (
-                      <img
-                        src={photoPreview}
-                        alt={displayName}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <UserIcon className="h-7 w-7 text-neutral-400" />
-                    )}
+            {/* Permanent Interview History (Passed & Not Passed) */}
+            {history.length > 0 && (
+              <section className="card-elevated rounded-2xl p-5">
+                <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                  <div className="flex items-center gap-2">
+                    <History className="h-4 w-4 text-black" />
+                    <h2 className="text-sm font-bold text-black">
+                      Interview History ({history.length})
+                    </h2>
                   </div>
-                  <div className="flex-1 space-y-3">
-                    <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-[11px] font-semibold text-neutral-500">
+                    Passed: {passedCount} • Not Passed: {failedCount}
+                  </span>
+                </div>
+
+                <div className="mt-3 space-y-2.5">
+                  {history.map((item, idx) => (
+                    <div
+                      key={`${item.recordedAt}_${idx}`}
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-black">
+                          #{history.length - idx} — {item.companyName} ({item.position})
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-neutral-500">
+                          Date: {item.date}
+                          {item.startTime ? ` • ${item.startTime} – ${item.endTime}` : ''}
+                        </div>
+                        {item.remark && (
+                          <div className="mt-1 text-[11px] text-neutral-700">
+                            <strong>Remark:</strong> {item.remark}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          item.outcome === 'passed'
+                            ? 'bg-emerald-700 text-white'
+                            : 'border border-amber-500 bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {item.outcome === 'passed' ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <XCircle className="h-3 w-3" />
+                        )}
+                        <span>{item.outcome === 'passed' ? 'Passed' : 'Not Passed'}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Collapsible Submitted CV Summary (keeps main screen clean & compact) */}
+            {myApp && (
+              <section className="card-elevated overflow-hidden rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setCvExpanded(!cvExpanded)}
+                  className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-neutral-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-black" />
+                    <span className="text-sm font-bold text-black">
+                      My Submitted CV Details
+                    </span>
+                  </div>
+                  {cvExpanded ? (
+                    <ChevronUp className="h-4 w-4 text-neutral-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-neutral-500" />
+                  )}
+                </button>
+
+                {cvExpanded && (
+                  <div className="divide-y divide-neutral-100 border-t border-neutral-200">
+                    {Object.entries(myApp.answers).map(([fieldId, value]) => {
+                      const label = myApp.answerLabels?.[fieldId] || fieldId;
+                      const isFile =
+                        myApp.answerTypes?.[fieldId] === 'file' ||
+                        value.startsWith('http') ||
+                        value.startsWith('data:') ||
+                        value.startsWith('/api/file');
+
+                      return (
+                        <div
+                          key={fieldId}
+                          className="flex flex-col gap-1 px-5 py-2.5 sm:flex-row sm:items-start sm:justify-between"
+                        >
+                          <span className="text-xs font-semibold text-neutral-500 sm:w-2/5">
+                            {label}
+                          </span>
+                          <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
+                            {isFile && value ? (
+                              <a
+                                href={value}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-70"
+                              >
+                                <span>View Attachment</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            ) : (
+                              <span className="whitespace-pre-wrap">{value || '-'}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* Profile & Password Settings Pop-up Modal (keeps main UI uncluttered!) */}
+        {settingsOpen && user && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+                <h2 className="text-sm font-extrabold text-black">
+                  Profile &amp; Password Settings
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="rounded-full p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Tabs: Profile | Password */}
+              <div className="flex border-b border-neutral-200 px-5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('profile')}
+                  className={`border-b-2 px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    settingsTab === 'profile'
+                      ? 'border-black text-black'
+                      : 'border-transparent text-neutral-500 hover:text-black'
+                  }`}
+                >
+                  Profile Photo &amp; Name
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('password')}
+                  className={`border-b-2 px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    settingsTab === 'password'
+                      ? 'border-black text-black'
+                      : 'border-transparent text-neutral-500 hover:text-black'
+                  }`}
+                >
+                  Password &amp; Reset
+                </button>
+              </div>
+
+              <div className="p-5">
+                {settingsTab === 'profile' ? (
+                  <form onSubmit={handleSaveProfile} className="space-y-4">
+                    <div className="flex items-center gap-4">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
+                        {photoPreview ? (
+                          <img
+                            src={photoPreview}
+                            alt={displayName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <UserIcon className="h-6 w-6 text-neutral-400" />
+                        )}
+                      </div>
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-black px-4 py-1.5 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors">
                         <Camera className="h-3.5 w-3.5" />
                         <span>Change Photo</span>
@@ -406,163 +605,106 @@ export function ProfilePage() {
                           className="hidden"
                         />
                       </label>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
-                        <Mail className="h-3.5 w-3.5" />
-                        {user.email}
-                      </span>
                     </div>
 
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                        Display Name
+                      </label>
                       <input
                         type="text"
+                        required
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Display Name"
-                        className="flex-1 rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                        className="mt-1.5 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
                       />
+                    </div>
+
+                    {saveMessage && (
+                      <p className="text-xs font-semibold text-emerald-700">
+                        {saveMessage}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={savingProfile}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingProfile ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Save className="h-3.5 w-3.5" />
+                      )}
+                      <span>Save Profile</span>
+                    </button>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    <form onSubmit={handleChangePassword} className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                          New Password
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Minimum 6 characters"
+                          className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
+                          Confirm New Password
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter new password"
+                          className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
+                        />
+                      </div>
                       <button
                         type="submit"
-                        disabled={savingProfile}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+                        disabled={passwordLoading}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
                       >
-                        {savingProfile ? (
+                        {passwordLoading ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <Save className="h-3.5 w-3.5" />
+                          <KeyRound className="h-3.5 w-3.5" />
                         )}
-                        <span>Save Profile</span>
+                        <span>Update Password</span>
+                      </button>
+                    </form>
+
+                    <div className="border-t border-neutral-200 pt-3 text-center">
+                      <button
+                        type="button"
+                        onClick={handleForgotPassword}
+                        disabled={passwordLoading}
+                        className="text-xs font-semibold text-neutral-600 underline underline-offset-4 hover:text-black cursor-pointer"
+                      >
+                        Forgot Password? Send Reset Email to {user.email}
                       </button>
                     </div>
+
+                    {passwordErr && (
+                      <p className="text-xs font-medium text-red-600">{passwordErr}</p>
+                    )}
+                    {passwordMsg && (
+                      <p className="text-xs font-semibold text-emerald-700">
+                        {passwordMsg}
+                      </p>
+                    )}
                   </div>
-                </div>
-                {saveMessage && (
-                  <p className="text-xs font-semibold text-emerald-700">{saveMessage}</p>
                 )}
-              </form>
-            </section>
-
-            {/* Password Security Section */}
-            <section className="card-elevated rounded-2xl p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-2 text-base font-bold text-black">
-                    <KeyRound className="h-4 w-4" />
-                    <span>Password & Account Security</span>
-                  </h2>
-                  <p className="mt-1 text-xs text-neutral-500">
-                    Set or change your account password, or send a password reset email if forgotten.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleForgotPassword}
-                  disabled={passwordLoading}
-                  className="rounded-full border border-neutral-300 px-4 py-1.5 text-xs font-semibold text-black hover:border-black transition-colors cursor-pointer"
-                >
-                  Forgot Password? Send Reset Email
-                </button>
               </div>
-
-              <form
-                onSubmit={handleChangePassword}
-                className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3"
-              >
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New Password (min 6 chars)"
-                  className="rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-                />
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Confirm New Password"
-                  className="rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={passwordLoading}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-black px-4 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
-                >
-                  {passwordLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Update Password</span>
-                </button>
-              </form>
-              {passwordErr && (
-                <p className="mt-2.5 text-xs font-medium text-red-600">{passwordErr}</p>
-              )}
-              {passwordMsg && (
-                <p className="mt-2.5 text-xs font-semibold text-emerald-700">{passwordMsg}</p>
-              )}
-            </section>
-
-            {/* Submitted CV Application Details */}
-            <section className="card-elevated rounded-2xl p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-black">My Submitted CV</h2>
-                  {myApp && (
-                    <p className="mt-1 text-xs text-neutral-500">
-                      Submitted on {formatDateTime(myApp.submittedAt)}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {!myApp ? (
-                <div className="py-10 text-center">
-                  <FileText className="mx-auto h-8 w-8 text-neutral-300" />
-                  <p className="mt-3 text-sm text-neutral-600">
-                    You have not submitted a CV application yet.
-                  </p>
-                  <Link
-                    to="/apply"
-                    className="mt-4 inline-flex rounded-full bg-black px-6 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800"
-                  >
-                    Fill Out CV Form
-                  </Link>
-                </div>
-              ) : (
-                <div className="mt-4 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                  {Object.entries(myApp.answers).map(([fieldId, value]) => {
-                    const label = myApp.answerLabels?.[fieldId] || fieldId;
-                    const isFile =
-                      myApp.answerTypes?.[fieldId] === 'file' ||
-                      value.startsWith('http') ||
-                      value.startsWith('data:') ||
-                      value.startsWith('/api/file');
-
-                    return (
-                      <div
-                        key={fieldId}
-                        className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
-                      >
-                        <span className="text-xs font-semibold text-neutral-500 sm:w-2/5">
-                          {label}
-                        </span>
-                        <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
-                          {isFile && value ? (
-                            <a
-                              href={value}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-70"
-                            >
-                              <span>View Attachment</span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : (
-                            <span className="whitespace-pre-wrap">{value || '-'}</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            </div>
           </div>
         )}
       </main>

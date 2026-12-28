@@ -9,8 +9,11 @@ import {
   ChevronRight,
   ExternalLink,
   Eye,
+  FileText,
   Filter,
+  History,
   Loader2,
+  Lock,
   Mail,
   Pencil,
   Phone,
@@ -19,6 +22,7 @@ import {
   Trash2,
   User as UserIcon,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
@@ -75,6 +79,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const [currentPage, setCurrentPage] = useState(1);
 
   const [selected, setSelected] = useState<ApplicationRecord | null>(null);
+  const [modalTab, setModalTab] = useState<'workflow' | 'cv' | 'history'>('workflow');
   const [actionNotice, setActionNotice] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -150,6 +155,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
 
   const openModal = (app: ApplicationRecord) => {
     setSelected(app);
+    setModalTab('workflow');
     setActionNotice('');
     setActionError('');
     setEditMode(false);
@@ -199,10 +205,18 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
-  // Stage 2: Schedule Interview + Send full details to Gmail
+  // Stage 2: Schedule Interview (STRICTLY requires Step 1 completed first!)
   const handleConfirmInterview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!liveSelected) return;
+    if (liveStage === 'pending') {
+      setActionError('You must complete Step 1 (Accept CV) before scheduling an interview.');
+      return;
+    }
+    if (liveStage === 'hired') {
+      setActionError('This applicant has already completed Step 3 (Hired).');
+      return;
+    }
     if (!companyName.trim() || !position.trim() || !interviewDate || !startTime || !endTime) {
       setActionError('Please fill in Shop/Company, Position, Date, and Interview Time.');
       return;
@@ -243,9 +257,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
-  // Stage 3 (Passed): Confirm Hired / Placed
+  // Stage 3 (Passed): Confirm Hired / Placed (STRICTLY requires Step 2 Interview first — CANNOT skip Step 2!)
   const handleMarkHired = async () => {
     if (!liveSelected) return;
+    if (liveStage !== 'interview') {
+      setActionError('Step 2 (Schedule Interview) must be completed before marking as Hired.');
+      return;
+    }
     const finalShop =
       hiredCompany.trim() || liveSelected.interview?.companyName || 'Partner Barbershop';
     setHiring(true);
@@ -275,9 +293,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
-  // Stage 3 (Not Passed): Mark Interview Failed — keeps applicant in Stage 1 pool with interview count remark
+  // Stage 3 (Not Passed): Mark Interview Failed (STRICTLY requires Step 2 Interview first!)
   const handleMarkInterviewFailed = async () => {
     if (!liveSelected) return;
+    if (liveStage !== 'interview') {
+      setActionError('An active Step 2 interview is required before recording an interview outcome.');
+      return;
+    }
     setFailingInterview(true);
     setActionNotice('');
     setActionError('');
@@ -697,478 +719,555 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
               </div>
             )}
 
-            {/* Full CV Information (View or Edit Mode) */}
-            <div className="mt-5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
-                  Full CV Application Details
-                </h4>
-                {hasPermission('edit_users') && !editMode && (
+            {/* Compact All-in-One Navigation Tabs inside Applicant Profile Modal */}
+            <div className="mt-4 flex flex-wrap gap-1.5 border-b border-neutral-200 pb-3">
+              {[
+                { key: 'workflow', label: 'Workflow & Grade', icon: CheckCircle2 },
+                { key: 'cv', label: 'Full CV Form', icon: FileText },
+                {
+                  key: 'history',
+                  label: `Interview History (${liveSelected.interviewHistory?.length || 0})`,
+                  icon: History,
+                },
+              ].map((t) => {
+                const Icon = t.icon;
+                const active = modalTab === t.key;
+                return (
                   <button
+                    key={t.key}
                     type="button"
-                    onClick={() => setEditMode(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:border-black cursor-pointer"
+                    onClick={() => setModalTab(t.key as 'workflow' | 'cv' | 'history')}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-black text-white'
+                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 hover:text-black'
+                    }`}
                   >
-                    <Pencil className="h-3 w-3" />
-                    <span>Edit Info</span>
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{t.label}</span>
                   </button>
-                )}
-              </div>
+                );
+              })}
+            </div>
 
-              {editMode ? (
-                <form
-                  onSubmit={handleSaveEdit}
-                  className="mt-3 space-y-3 rounded-2xl border border-black bg-neutral-50 p-4"
-                >
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-600">
-                        Applicant Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
-                      />
+            {/* TAB 2: Full CV Information (View or Edit Mode) */}
+            {modalTab === 'cv' && (
+              <div className="mt-5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                    Full CV Application Details
+                  </h4>
+                  {hasPermission('edit_users') && !editMode && (
+                    <button
+                      type="button"
+                      onClick={() => setEditMode(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:border-black cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit Info</span>
+                    </button>
+                  )}
+                </div>
+
+                {editMode ? (
+                  <form
+                    onSubmit={handleSaveEdit}
+                    className="mt-3 space-y-3 rounded-2xl border border-black bg-neutral-50 p-4"
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-neutral-600">
+                          Applicant Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-neutral-600">
+                          Phone Number
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={editPhone}
+                          onChange={(e) => setEditPhone(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                        />
+                      </div>
+                      {Object.entries(editAnswers).map(([fid, val]) => {
+                        const label = liveSelected.answerLabels?.[fid] || fid;
+                        if (
+                          liveSelected.answerTypes?.[fid] === 'file' ||
+                          val.startsWith('http') ||
+                          val.startsWith('data:')
+                        ) {
+                          return null;
+                        }
+                        return (
+                          <div key={fid}>
+                            <label className="block text-[11px] font-bold text-neutral-600">
+                              {label}
+                            </label>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) =>
+                                setEditAnswers((prev) => ({
+                                  ...prev,
+                                  [fid]: e.target.value,
+                                }))
+                              }
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-600">
-                        Phone Number
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={editPhone}
-                        onChange={(e) => setEditPhone(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
-                      />
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditMode(false)}
+                        className="rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingEdit}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        {savingEdit ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Save className="h-3.5 w-3.5" />
+                        )}
+                        <span>Save Changes</span>
+                      </button>
                     </div>
-                    {Object.entries(editAnswers).map(([fid, val]) => {
-                      const label = liveSelected.answerLabels?.[fid] || fid;
-                      if (
-                        liveSelected.answerTypes?.[fid] === 'file' ||
-                        val.startsWith('http') ||
-                        val.startsWith('data:')
-                      ) {
-                        return null;
-                      }
+                  </form>
+                ) : (
+                  <div className="mt-2.5 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
+                    {Object.entries(liveSelected.answers).map(([fieldId, value]) => {
+                      const label = liveSelected.answerLabels?.[fieldId] || fieldId;
+                      const isFile =
+                        liveSelected.answerTypes?.[fieldId] === 'file' ||
+                        value.startsWith('http') ||
+                        value.startsWith('data:') ||
+                        value.startsWith('/api/file');
+
                       return (
-                        <div key={fid}>
-                          <label className="block text-[11px] font-bold text-neutral-600">
+                        <div
+                          key={fieldId}
+                          className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:justify-between"
+                        >
+                          <span className="text-xs font-semibold text-neutral-500 sm:w-2/5">
                             {label}
-                          </label>
-                          <input
-                            type="text"
-                            value={val}
-                            onChange={(e) =>
-                              setEditAnswers((prev) => ({
-                                ...prev,
-                                [fid]: e.target.value,
-                              }))
-                            }
-                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black"
-                          />
+                          </span>
+                          <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
+                            {isFile && value ? (
+                              <a
+                                href={value}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"
+                              >
+                                <span>Open Attachment</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            ) : (
+                              <span className="whitespace-pre-wrap">{value || '-'}</span>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
                   </div>
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditMode(false)}
-                      className="rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingEdit}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                    >
-                      {savingEdit ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Save className="h-3.5 w-3.5" />
-                      )}
-                      <span>Save Changes</span>
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="mt-2.5 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                  {Object.entries(liveSelected.answers).map(([fieldId, value]) => {
-                    const label = liveSelected.answerLabels?.[fieldId] || fieldId;
-                    const isFile =
-                      liveSelected.answerTypes?.[fieldId] === 'file' ||
-                      value.startsWith('http') ||
-                      value.startsWith('data:') ||
-                      value.startsWith('/api/file');
-
-                    return (
-                      <div
-                        key={fieldId}
-                        className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:justify-between"
-                      >
-                        <span className="text-xs font-semibold text-neutral-500 sm:w-2/5">
-                          {label}
-                        </span>
-                        <div className="text-sm font-medium text-black sm:w-3/5 sm:text-right">
-                          {isFile && value ? (
-                            <a
-                              href={value}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"
-                            >
-                              <span>Open Attachment</span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : (
-                            <span className="whitespace-pre-wrap">{value || '-'}</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Skill Tier Grade A / B / C */}
-            {hasPermission('grade_applicants') && (
-              <div className="mt-6 rounded-2xl border border-neutral-200 p-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-black">
-                  <Award className="h-4 w-4" />
-                  <span>Skill Grade Classification (Admin Only)</span>
-                </div>
-                <p className="mt-0.5 text-xs text-neutral-500">
-                  Grade A = Senior / Master Barber • Grade B = Intermediate • Grade C = Junior / Entry
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {(['A', 'B', 'C'] as const).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      disabled={grading}
-                      onClick={() => handleSetGrade(g)}
-                      className={`rounded-full border px-5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                        liveSelected.grade === g
-                          ? 'border-black bg-black text-white'
-                          : 'border-neutral-300 bg-white text-black hover:border-black'
-                      }`}
-                    >
-                      Grade {g}
-                    </button>
-                  ))}
-                  {liveSelected.grade && (
-                    <button
-                      type="button"
-                      disabled={grading}
-                      onClick={() => handleSetGrade(null)}
-                      className="rounded-full border border-neutral-200 px-3.5 py-2 text-xs text-neutral-500 hover:text-black cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
             )}
 
-            {/* CLEAN 3-STAGE HIRING WORKFLOW */}
-            <div className="mt-6 space-y-4 border-t border-neutral-200 pt-5">
-              <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">
-                3-Stage Hiring Workflow
-              </div>
-
-              {/* STAGE 1: Accept CV */}
-              {hasPermission('accept_cv') && (
-                <div
-                  className={`rounded-2xl border p-4 ${
-                    liveStage === 'pending'
-                      ? 'border-black bg-white'
-                      : 'border-neutral-200 bg-neutral-50'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                        Stage 1 — CV Review
-                      </div>
-                      <div className="text-sm font-bold text-black">
-                        Accept Submitted CV Form
-                      </div>
-                      <p className="mt-0.5 text-xs text-neutral-500">
-                        Updates applicant status to &quot;CV Accepted&quot; and sends confirmation email to their Gmail.
-                      </p>
+            {/* TAB 3: Complete Interview History (Attended, Passed & Not Passed) */}
+            {modalTab === 'history' && (
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-center">
+                    <div className="text-[10px] font-bold uppercase text-neutral-500">
+                      Total Attended
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleAcceptCv}
-                      disabled={accepting || liveStage !== 'pending'}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
-                    >
-                      {accepting ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {liveStage === 'pending'
-                          ? 'Confirm & Accept CV'
-                          : 'Stage 1 Completed'}
-                      </span>
-                    </button>
+                    <div className="mt-1 text-xl font-extrabold text-black">
+                      {liveSelected.interviewCount || liveSelected.interviewHistory?.length || 0}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-center">
+                    <div className="text-[10px] font-bold uppercase text-emerald-700">
+                      Passed
+                    </div>
+                    <div className="mt-1 text-xl font-extrabold text-emerald-900">
+                      {(liveSelected.interviewHistory || []).filter((i) => i.outcome === 'passed').length}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
+                    <div className="text-[10px] font-bold uppercase text-amber-700">
+                      Not Passed
+                    </div>
+                    <div className="mt-1 text-xl font-extrabold text-amber-900">
+                      {(liveSelected.interviewHistory || []).filter((i) => i.outcome === 'failed').length}
+                    </div>
                   </div>
                 </div>
-              )}
 
-              {/* STAGE 2: Schedule Interview */}
-              {hasPermission('manage_interviews') && (
-                <form
-                  onSubmit={handleConfirmInterview}
-                  className={`space-y-3 rounded-2xl border p-4 ${
-                    liveStage === 'cv_accepted' || liveStage === 'interview'
-                      ? 'border-black bg-white'
-                      : 'border-neutral-200 bg-neutral-50'
-                  }`}
-                >
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                      Stage 2 — Interview Scheduling
-                    </div>
-                    <div className="flex items-center gap-2 text-sm font-bold text-black">
-                      <Bell className="h-4 w-4" />
-                      <span>Schedule Barbershop Interview</span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-neutral-500">
-                      Enter exact interview details. Confirming pushes a private notification to this user&apos;s profile and emails all details to their Gmail.
-                    </p>
+                {!liveSelected.interviewHistory || liveSelected.interviewHistory.length === 0 ? (
+                  <div className="rounded-2xl border border-neutral-200 p-8 text-center text-xs text-neutral-500">
+                    No completed interview history yet.
                   </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-700">
-                        Shop / Company Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={companyName}
-                        onChange={(e) => setCompanyName(e.target.value)}
-                        placeholder="e.g. Gentleman Barber Lounge"
-                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-700">
-                        Position *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={position}
-                        onChange={(e) => setPosition(e.target.value)}
-                        placeholder="e.g. Senior Barber"
-                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-700">
-                        Interview Date *
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={interviewDate}
-                        onChange={(e) => setInterviewDate(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-bold text-neutral-700">
-                          Start Time *
-                        </label>
-                        <input
-                          type="time"
-                          required
-                          value={startTime}
-                          onChange={(e) => setStartTime(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-neutral-700">
-                          End Time *
-                        </label>
-                        <input
-                          type="time"
-                          required
-                          value={endTime}
-                          onChange={(e) => setEndTime(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-neutral-700">
-                      Shop Address / Notes
-                    </label>
-                    <input
-                      type="text"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="e.g. Hledan Road, Yangon — Ask for Store Manager"
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={sendingInterview || liveStage === 'hired'}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
-                  >
-                    {sendingInterview ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Bell className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {liveStage === 'interview'
-                        ? 'Update & Resend Interview Email'
-                        : 'Confirm Interview & Send Email'}
-                    </span>
-                  </button>
-                </form>
-              )}
-
-              {/* STAGE 3: Interview Outcome — Passed (Hired) OR Not Passed */}
-              {hasPermission('manage_hiring') && (
-                <div
-                  className={`space-y-4 rounded-2xl border p-4 ${
-                    liveStage === 'interview'
-                      ? 'border-black bg-white'
-                      : 'border-neutral-200 bg-neutral-50'
-                  }`}
-                >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                    Stage 3 — Interview Outcome
-                  </div>
-
-                  {/* Option A: Passed -> Hired */}
-                  <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-4">
-                    <div className="flex-1 min-w-[200px]">
-                      <div className="text-sm font-bold text-black">
-                        Passed Interview — Confirm Hired
-                      </div>
-                      <input
-                        type="text"
-                        value={hiredCompany}
-                        onChange={(e) => setHiredCompany(e.target.value)}
-                        placeholder="Final Hired Barbershop / Company Name"
-                        className="mt-2 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleMarkHired}
-                      disabled={hiring || liveStage === 'hired'}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
-                    >
-                      {hiring ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Briefcase className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {liveStage === 'hired'
-                          ? 'Hired (Stage 3 Complete)'
-                          : 'Confirm Hired & Notify'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Option B: Did Not Pass Interview -> Keeps in Stage 1 with Interview Count Remark */}
-                  {liveStage !== 'hired' && (
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div className="flex-1 min-w-[200px]">
-                        <div className="text-sm font-bold text-amber-800">
-                          Did Not Pass Interview
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-neutral-500">
-                          Moves applicant to &quot;Interview Not Passed&quot; while keeping them active in Stage 1 with an interview count remark.
-                        </p>
-                        <input
-                          type="text"
-                          value={failRemark}
-                          onChange={(e) => setFailRemark(e.target.value)}
-                          placeholder="Optional remark (e.g. Needs more fade practice)"
-                          className="mt-2 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleMarkInterviewFailed}
-                        disabled={failingInterview || liveStage === 'pending'}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-amber-600 bg-amber-50 px-5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
-                      >
-                        {failingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        <span>Mark Interview Not Passed</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Interview History & Remark Log */}
-              {liveSelected.interviewHistory && liveSelected.interviewHistory.length > 0 && (
-                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-600">
-                      Interview History &amp; Remarks
-                    </span>
-                    <span className="rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      Total Interviews: {liveSelected.interviewCount || liveSelected.interviewHistory.length}
-                    </span>
-                  </div>
-                  <div className="space-y-2">
+                ) : (
+                  <div className="space-y-2.5">
                     {liveSelected.interviewHistory.map((item, idx) => (
                       <div
                         key={`${item.recordedAt}_${idx}`}
-                        className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs"
                       >
                         <div>
                           <div className="font-bold text-black">
-                            {item.companyName} — {item.position}
+                            #{(liveSelected.interviewHistory?.length || 0) - idx} — {item.companyName} ({item.position})
                           </div>
-                          <div className="text-[11px] text-neutral-500">
-                            {item.date} {item.startTime ? `(${item.startTime}–${item.endTime})` : ''}
+                          <div className="mt-0.5 text-[11px] text-neutral-500">
+                            {item.date} {item.startTime ? `• ${item.startTime}–${item.endTime}` : ''} • Recorded by {item.recordedBy}
                           </div>
                           {item.remark && (
                             <div className="mt-1 text-[11px] text-neutral-700">
-                              Remark: {item.remark}
+                              <strong>Remark:</strong> {item.remark}
                             </div>
                           )}
                         </div>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                             item.outcome === 'passed'
                               ? 'bg-emerald-700 text-white'
                               : 'border border-amber-600 bg-amber-50 text-amber-800'
                           }`}
                         >
-                          {item.outcome === 'passed' ? 'Passed' : 'Not Passed'}
+                          {item.outcome === 'passed' ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : (
+                            <XCircle className="h-3 w-3" />
+                          )}
+                          <span>{item.outcome === 'passed' ? 'Passed' : 'Not Passed'}</span>
                         </span>
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 1: Strict Sequential 3-Step Workflow + Skill Grade */}
+            {modalTab === 'workflow' && (
+              <div className="mt-5 space-y-4">
+                {/* Skill Tier Grade A / B / C */}
+                {hasPermission('grade_applicants') && (
+                  <div className="rounded-2xl border border-neutral-200 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-black">
+                        <Award className="h-4 w-4" />
+                        <span>Skill Grade (A / B / C)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['A', 'B', 'C'] as const).map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            disabled={grading}
+                            onClick={() => handleSetGrade(g)}
+                            className={`rounded-full border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                              liveSelected.grade === g
+                                ? 'border-black bg-black text-white'
+                                : 'border-neutral-300 bg-white text-black hover:border-black'
+                            }`}
+                          >
+                            Grade {g}
+                          </button>
+                        ))}
+                        {liveSelected.grade && (
+                          <button
+                            type="button"
+                            disabled={grading}
+                            onClick={() => handleSetGrade(null)}
+                            className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs text-neutral-500 hover:text-black cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 1: Accept CV */}
+                {hasPermission('accept_cv') && (
+                  <div
+                    className={`rounded-2xl border p-4 ${
+                      liveStage === 'pending'
+                        ? 'border-black bg-white'
+                        : 'border-neutral-200 bg-neutral-50'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                          Step 1 — CV Review
+                        </div>
+                        <div className="text-sm font-bold text-black">
+                          Accept Submitted CV Form
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAcceptCv}
+                        disabled={accepting || liveStage !== 'pending'}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                      >
+                        {accepting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {liveStage === 'pending' ? 'Confirm & Accept CV' : 'Step 1 Completed'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 2: Schedule Interview (LOCKED until Step 1 is complete) */}
+                {hasPermission('manage_interviews') && (
+                  <div
+                    className={`rounded-2xl border p-4 ${
+                      liveStage === 'pending'
+                        ? 'border-neutral-200 bg-neutral-50 opacity-65'
+                        : liveStage === 'cv_accepted' ||
+                          liveStage === 'interview_failed' ||
+                          liveStage === 'interview'
+                        ? 'border-black bg-white'
+                        : 'border-neutral-200 bg-neutral-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                          Step 2 — Interview Scheduling
+                        </div>
+                        <div className="flex items-center gap-2 text-sm font-bold text-black">
+                          <Bell className="h-4 w-4" />
+                          <span>Schedule Barbershop Interview</span>
+                        </div>
+                      </div>
+                      {liveStage === 'pending' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-neutral-200 px-3 py-1 text-[10px] font-bold text-neutral-600">
+                          <Lock className="h-3 w-3" />
+                          Complete Step 1 First
+                        </span>
+                      )}
+                    </div>
+
+                    {liveStage !== 'pending' && liveStage !== 'hired' && (
+                      <form onSubmit={handleConfirmInterview} className="mt-3 space-y-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-700">
+                              Shop / Company Name *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={companyName}
+                              onChange={(e) => setCompanyName(e.target.value)}
+                              placeholder="e.g. Gentleman Barber Lounge"
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-700">
+                              Position *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={position}
+                              onChange={(e) => setPosition(e.target.value)}
+                              placeholder="e.g. Senior Barber"
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-700">
+                              Interview Date *
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={interviewDate}
+                              onChange={(e) => setInterviewDate(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-700">
+                                Start Time *
+                              </label>
+                              <input
+                                type="time"
+                                required
+                                value={startTime}
+                                onChange={(e) => setStartTime(e.target.value)}
+                                className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-700">
+                                End Time *
+                              </label>
+                              <input
+                                type="time"
+                                required
+                                value={endTime}
+                                onChange={(e) => setEndTime(e.target.value)}
+                                className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-black focus:border-black focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-neutral-700">
+                            Shop Address / Notes
+                          </label>
+                          <input
+                            type="text"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="e.g. Hledan Road, Yangon — Ask for Store Manager"
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={sendingInterview}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                        >
+                          {sendingInterview ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Bell className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {liveStage === 'interview'
+                              ? 'Update & Resend Interview Email'
+                              : 'Confirm Step 2 Interview & Send Email'}
+                          </span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {/* STEP 3: Interview Outcome — STRICTLY LOCKED unless currently in Step 2 (Interview) */}
+                {hasPermission('manage_hiring') && (
+                  <div
+                    className={`space-y-4 rounded-2xl border p-4 ${
+                      liveStage === 'interview'
+                        ? 'border-black bg-white'
+                        : 'border-neutral-200 bg-neutral-50 opacity-70'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                          Step 3 — Interview Outcome
+                        </div>
+                        <div className="text-sm font-bold text-black">
+                          {liveStage === 'hired'
+                            ? `Hired at ${liveSelected.placedCompany || 'Partner Barbershop'}`
+                            : 'Record Interview Pass or Not Passed'}
+                        </div>
+                      </div>
+                      {liveStage !== 'interview' && liveStage !== 'hired' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-neutral-200 px-3 py-1 text-[10px] font-bold text-neutral-600">
+                          <Lock className="h-3 w-3" />
+                          Complete Step 2 (Interview) First
+                        </span>
+                      )}
+                    </div>
+
+                    {liveStage === 'interview' && (
+                      <>
+                        {/* Option A: Passed -> Hired */}
+                        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-4">
+                          <div className="flex-1 min-w-[200px]">
+                            <div className="text-xs font-bold text-emerald-800">
+                              Passed Interview → Move to Step 3 (Hired)
+                            </div>
+                            <input
+                              type="text"
+                              value={hiredCompany}
+                              onChange={(e) => setHiredCompany(e.target.value)}
+                              placeholder="Final Hired Barbershop / Company Name"
+                              className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleMarkHired}
+                            disabled={hiring}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            {hiring ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Briefcase className="h-3.5 w-3.5" />
+                            )}
+                            <span>Confirm Hired &amp; Notify</span>
+                          </button>
+                        </div>
+
+                        {/* Option B: Did Not Pass -> Returns to Step 1 with interview history */}
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <div className="flex-1 min-w-[200px]">
+                            <div className="text-xs font-bold text-amber-800">
+                              Did Not Pass Interview → Return to Step 1 Pool
+                            </div>
+                            <input
+                              type="text"
+                              value={failRemark}
+                              onChange={(e) => setFailRemark(e.target.value)}
+                              placeholder="Optional remark (saved in history)"
+                              className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleMarkInterviewFailed}
+                            disabled={failingInterview}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-amber-600 bg-amber-50 px-5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+                          >
+                            {failingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            <span>Mark Not Passed</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* User Moderation Controls: Ban & Delete */}
             {(hasPermission('ban_users') || hasPermission('delete_users')) && (
