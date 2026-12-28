@@ -202,8 +202,25 @@ export function subscribeSiteSettings(
   return subscribeLocal(LS_KEYS.settings, emit);
 }
 
+// Recursively remove undefined values so Firestore writes never fail on optional fields
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        clean[k] = stripUndefined(v);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+}
+
 export async function updateSiteSettings(partial: Partial<SiteSettings>): Promise<void> {
-  const updated = { ...partial, updatedAt: new Date().toISOString() };
+  const updated = stripUndefined({ ...partial, updatedAt: new Date().toISOString() });
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, 'settings', 'site'), updated, { merge: true });
     return;
@@ -296,7 +313,7 @@ export function subscribeFormFields(
 }
 
 export async function saveFormFields(fields: FormField[]): Promise<void> {
-  const ordered = fields.map((f, idx) => ({ ...f, order: idx }));
+  const ordered = stripUndefined(fields.map((f, idx) => ({ ...f, order: idx })));
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, 'settings', 'formSchema'), {
       fields: ordered,
@@ -392,20 +409,21 @@ export function subscribeAllApplications(
 }
 
 export async function submitApplication(record: ApplicationRecord): Promise<void> {
+  const cleanRecord = stripUndefined(record);
   if (isFirebaseConfigured && db) {
-    const existing = await getDoc(doc(db, 'applications', record.uid));
+    const existing = await getDoc(doc(db, 'applications', cleanRecord.uid));
     if (existing.exists()) {
       throw new Error('An application has already been submitted with this Gmail account.');
     }
-    await setDoc(doc(db, 'applications', record.uid), record);
+    await setDoc(doc(db, 'applications', cleanRecord.uid), cleanRecord);
     return;
   }
 
   const apps = readLocal<Record<string, ApplicationRecord>>(LS_KEYS.applications, {});
-  if (apps[record.uid]) {
+  if (apps[cleanRecord.uid]) {
     throw new Error('An application has already been submitted with this Gmail account.');
   }
-  apps[record.uid] = record;
+  apps[cleanRecord.uid] = cleanRecord;
   writeLocal(LS_KEYS.applications, apps);
 }
 
@@ -413,13 +431,14 @@ export async function updateApplication(
   uid: string,
   updates: Partial<ApplicationRecord>
 ): Promise<void> {
+  const cleanUpdates = stripUndefined(updates);
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'applications', uid), updates);
+    await updateDoc(doc(db, 'applications', uid), cleanUpdates);
     return;
   }
   const apps = readLocal<Record<string, ApplicationRecord>>(LS_KEYS.applications, {});
   if (apps[uid]) {
-    apps[uid] = { ...apps[uid], ...updates };
+    apps[uid] = { ...apps[uid], ...cleanUpdates };
     writeLocal(LS_KEYS.applications, apps);
   }
 }
@@ -584,11 +603,11 @@ export async function createAdminAccount(
   rawPassword: string
 ): Promise<void> {
   const passwordHash = await hashPassword(rawPassword);
-  const full: AdminAccount = {
+  const full: AdminAccount = stripUndefined({
     ...admin,
     username: admin.username.trim().toLowerCase(),
     passwordHash,
-  };
+  });
 
   if (isFirebaseConfigured && db) {
     const q = query(
@@ -615,7 +634,7 @@ export async function updateAdminAccount(
   updates: Partial<AdminAccount>,
   newPassword?: string
 ): Promise<void> {
-  const finalUpdates: Partial<AdminAccount> = { ...updates };
+  const finalUpdates: Partial<AdminAccount> = stripUndefined({ ...updates });
   if (newPassword && newPassword.trim()) {
     finalUpdates.passwordHash = await hashPassword(newPassword.trim());
   }

@@ -8,7 +8,22 @@ export function toSafeErrorMessage(err: unknown, fallback = 'Connection error. P
   const lower = raw.toLowerCase();
 
   // Pass through intentional app validation messages that don't mention backend names
-  const forbidden = ['firebase', 'firestore', 'cloudflare', 'r2', 'resend', 'wrangler', 'auth/', 'permission-denied'];
+  const forbidden = [
+    'firebase',
+    'firestore',
+    'cloudflare',
+    'r2',
+    'resend',
+    'wrangler',
+    'auth/',
+    'permission-denied',
+    'setdoc',
+    'updatedoc',
+    'getdoc',
+    'deletedoc',
+    'unsupported field value',
+    'found in document',
+  ];
   const containsInternal = forbidden.some((word) => lower.includes(word));
 
   if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
