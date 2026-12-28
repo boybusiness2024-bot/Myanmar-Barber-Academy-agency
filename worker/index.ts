@@ -2,6 +2,8 @@ interface Env {
   ASSETS: Fetcher;
   MBA_BUCKET?: R2Bucket;
   R2_PUBLIC_URL?: string;
+  GMAIL_WEBHOOK_URL?: string;
+  GMAIL_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
 }
@@ -311,6 +313,35 @@ export default {
           );
         }
 
+        const { subject, html } = buildEmailContent(body);
+
+        // Primary: Send directly from Admin Gmail via private Google Apps Script Web App (zero domain needed)
+        if (env.GMAIL_WEBHOOK_URL) {
+          const gasRes = await fetch(env.GMAIL_WEBHOOK_URL, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              secret: env.GMAIL_WEBHOOK_SECRET || '',
+              to: toEmail,
+              subject,
+              html,
+            }),
+          });
+
+          if (!gasRes.ok) {
+            return withSecurityHeaders(
+              Response.json(
+                { error: 'Could not deliver email at this time.' },
+                { status: 502 }
+              )
+            );
+          }
+
+          return withSecurityHeaders(Response.json({ ok: true }));
+        }
+
+        // Secondary fallback: Resend API (if configured with verified domain)
         if (!env.RESEND_API_KEY) {
           return withSecurityHeaders(
             Response.json({ error: 'Email service is temporarily unavailable.' }, { status: 500 })
@@ -319,7 +350,6 @@ export default {
 
         const fromAddress =
           env.EMAIL_FROM || 'Myanmar Barber Academy <onboarding@resend.dev>';
-        const { subject, html } = buildEmailContent(body);
 
         const res = await fetch('https://api.resend.com/emails', {
           method: 'POST',
