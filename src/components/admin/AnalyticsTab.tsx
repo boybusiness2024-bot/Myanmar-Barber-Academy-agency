@@ -120,6 +120,9 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
   return '\uFEFF' + [headers.map(csvEscape).join(','), ...rows].join('\n');
 }
 
+const DRIVE_TOKEN_KEY = 'mba_google_export_token';
+const DRIVE_TOKEN_EXP_KEY = 'mba_google_export_token_exp';
+
 export function AnalyticsTab({ applications }: AnalyticsTabProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
   const thirtyDaysAgoStr = new Date(Date.now() - 30 * 86400000)
@@ -283,30 +286,54 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
     );
   };
 
+  const getCachedGoogleToken = (): string | null => {
+    try {
+      const token = sessionStorage.getItem(DRIVE_TOKEN_KEY);
+      const exp = Number(sessionStorage.getItem(DRIVE_TOKEN_EXP_KEY) || '0');
+      if (token && Date.now() < exp) return token;
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const requestGoogleToken = async (forceRefresh = false): Promise<string> => {
+    if (!forceRefresh) {
+      const cached = getCachedGoogleToken();
+      if (cached) return cached;
+    }
+    if (!auth) throw new Error('Connection error. Please try again.');
+
+    const provider = new GoogleAuthProvider();
+    provider.addScope('https://www.googleapis.com/auth/drive.file');
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken;
+
+    if (!accessToken) {
+      throw new Error('Could not authorize Google access. Please try again.');
+    }
+
+    try {
+      // Cache token for 50 minutes so repeated exports need zero popups
+      sessionStorage.setItem(DRIVE_TOKEN_KEY, accessToken);
+      sessionStorage.setItem(DRIVE_TOKEN_EXP_KEY, String(Date.now() + 50 * 60 * 1000));
+    } catch {
+      // ignore
+    }
+    return accessToken;
+  };
+
   const uploadToGoogleWorkspace = async (target: 'drive' | 'sheets') => {
     setExportError('');
     setExportNotice('');
     setDriveFileLink('');
-    if (!auth) {
-      setExportError('Connection error. Please try again.');
-      return;
-    }
 
     if (target === 'sheets') setExportingSheets(true);
     else setExportingDrive(true);
 
     try {
-      const provider = new GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.file');
-      provider.setCustomParameters({ prompt: 'consent' });
-
-      const result = await signInWithPopup(auth, provider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const accessToken = credential?.accessToken;
-
-      if (!accessToken) {
-        throw new Error('Could not authorize Google access. Please try again.');
-      }
+      let accessToken = await requestGoogleToken(false);
 
       const rangeTag =
         timeframe === 'custom' ? `${startDate}_to_${endDate}` : timeframe;
@@ -336,23 +363,31 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
         `${csvContent}\r\n` +
         `--${boundary}--`;
 
-      const uploadRes = await fetch(
-        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': `multipart/related; boundary=${boundary}`,
-          },
-          body,
-        }
-      );
+      const doUpload = (token: string) =>
+        fetch(
+          'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`,
+            },
+            body,
+          }
+        );
+
+      let uploadRes = await doUpload(accessToken);
+
+      // If cached token expired, silently refresh once and retry
+      if (uploadRes.status === 401) {
+        accessToken = await requestGoogleToken(true);
+        uploadRes = await doUpload(accessToken);
+      }
 
       if (!uploadRes.ok) {
-        // Fallback: download CSV locally so admin always gets their report immediately
         handleDownloadCsv();
         setExportError(
-          `Direct ${isSheets ? 'Google Sheets' : 'Google Drive'} upload requires Google Drive API to be enabled on your account. A CSV copy has been downloaded to your device instead.`
+          `Direct ${isSheets ? 'Google Sheets' : 'Google Drive'} upload is not enabled yet. A CSV file has been downloaded to your device instead.`
         );
         return;
       }
@@ -360,12 +395,14 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       const uploaded = (await uploadRes.json()) as { id?: string; webViewLink?: string };
       setExportNotice(
         isSheets
-          ? `Created Google Sheet "${fileName}" (${filteredApps.length} records).`
-          : `Uploaded "${fileName}" (${filteredApps.length} records) to Google Drive.`
+          ? `Exported "${fileName}" (${filteredApps.length} records) to Google Sheets.`
+          : `Exported "${fileName}" (${filteredApps.length} records) to Google Drive.`
       );
       setDriveLinkLabel(isSheets ? 'Open in Google Sheets' : 'Open in Google Drive');
       if (uploaded.webViewLink) {
         setDriveFileLink(uploaded.webViewLink);
+        // Automatically open the exported Google Sheet / Drive file in a new tab
+        window.open(uploaded.webViewLink, '_blank', 'noopener,noreferrer');
       }
     } catch (err) {
       setExportError(
