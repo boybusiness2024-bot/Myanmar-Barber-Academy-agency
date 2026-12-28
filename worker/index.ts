@@ -7,7 +7,57 @@ interface Env {
 }
 
 const ALLOWED_FOLDERS = new Set(['logos', 'profiles', 'attachments']);
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+};
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function isSameOriginRequest(request: Request, url: URL): boolean {
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) {
+    return false;
+  }
+  const fetchSite = request.headers.get('Sec-Fetch-Site');
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    return false;
+  }
+  return true;
+}
+
+function escapeHtml(input: string | undefined): string {
+  if (!input) return '';
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 interface EmailPayload {
   type?: 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'password_reset';
@@ -28,11 +78,18 @@ interface EmailPayload {
 }
 
 function buildEmailContent(payload: EmailPayload): { subject: string; html: string } {
-  const name = payload.applicantName?.trim() || 'Applicant';
+  const name = escapeHtml(payload.applicantName?.trim() || 'Applicant');
   const type = payload.type || 'cv_accepted';
 
   if (type === 'interview' && payload.interview) {
     const iv = payload.interview;
+    const company = escapeHtml(iv.companyName);
+    const pos = escapeHtml(iv.position);
+    const dt = escapeHtml(iv.date);
+    const st = escapeHtml(iv.startTime);
+    const et = escapeHtml(iv.endTime);
+    const notes = escapeHtml(iv.notes);
+
     return {
       subject: `Interview Scheduled — ${iv.companyName} | Myanmar Barber Academy`,
       html: `
@@ -45,11 +102,11 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
           </p>
           <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 18px 20px; margin-bottom: 20px;">
             <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
-              <tr><td style="padding: 6px 0; color: #737373; width: 140px;">Shop / Company:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${iv.companyName}</td></tr>
-              <tr><td style="padding: 6px 0; color: #737373;">Position:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${iv.position}</td></tr>
-              <tr><td style="padding: 6px 0; color: #737373;">Date:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${iv.date}</td></tr>
-              <tr><td style="padding: 6px 0; color: #737373;">Time:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${iv.startTime} – ${iv.endTime}</td></tr>
-              ${iv.notes ? `<tr><td style="padding: 6px 0; color: #737373; vertical-align: top;">Location / Notes:</td><td style="padding: 6px 0; color: #262626;">${iv.notes}</td></tr>` : ''}
+              <tr><td style="padding: 6px 0; color: #737373; width: 140px;">Shop / Company:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${company}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Position:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${pos}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Date:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${dt}</td></tr>
+              <tr><td style="padding: 6px 0; color: #737373;">Time:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${st} – ${et}</td></tr>
+              ${notes ? `<tr><td style="padding: 6px 0; color: #737373; vertical-align: top;">Location / Notes:</td><td style="padding: 6px 0; color: #262626;">${notes}</td></tr>` : ''}
             </table>
           </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
@@ -61,7 +118,8 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
   }
 
   if (type === 'interview_failed') {
-    const shop = payload.companyName || 'our partner barbershop';
+    const shop = escapeHtml(payload.companyName || 'our partner barbershop');
+    const remark = escapeHtml(payload.remark);
     return {
       subject: 'Interview Result Update | Myanmar Barber Academy',
       html: `
@@ -72,7 +130,7 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
             Hello <strong>${name}</strong>,<br/>
             Thank you for attending your recent interview at <strong>${shop}</strong>. Unfortunately, you were not selected for this position at this time.
           </p>
-          ${payload.remark ? `<div style="background: #fafafa; border-left: 4px solid #737373; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; color: #404040;"><strong>Remark:</strong> ${payload.remark}</div>` : ''}
+          ${remark ? `<div style="background: #fafafa; border-left: 4px solid #737373; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; color: #404040;"><strong>Remark:</strong> ${remark}</div>` : ''}
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
             Your CV remains active in <strong>Stage 1 (CV Accepted)</strong>, and our team will continue matching you with upcoming barbershop interview opportunities.
           </p>
@@ -82,7 +140,7 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
   }
 
   if (type === 'hired') {
-    const company = payload.hiredCompany || 'our partner barbershop';
+    const company = escapeHtml(payload.hiredCompany || 'our partner barbershop');
     return {
       subject: 'Congratulations! Job Placement Confirmed | Myanmar Barber Academy',
       html: `
@@ -102,6 +160,7 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
   }
 
   if (type === 'password_reset') {
+    const code = escapeHtml(payload.resetCode || '------');
     return {
       subject: 'Password Reset Verification Code | Myanmar Barber Academy',
       html: `
@@ -112,7 +171,7 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
             Use the verification code below to reset your password:
           </p>
           <div style="background: #0a0a0a; color: #ffffff; font-size: 28px; font-weight: 800; letter-spacing: 0.25em; text-align: center; padding: 16px; border-radius: 10px; margin-bottom: 18px;">
-            ${payload.resetCode || '------'}
+            ${code}
           </div>
           <p style="font-size: 12px; color: #737373; margin: 0;">
             If you did not request a password reset, you can safely ignore this email.
@@ -122,7 +181,6 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
     };
   }
 
-  // Default: Stage 1 CV Accepted
   return {
     subject: 'Your CV Form Has Been Accepted | Myanmar Barber Academy',
     html: `
@@ -147,8 +205,14 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // 1. Media Upload Endpoint
+    // 1. Secure Media Upload Endpoint (Same-Origin + Strict MIME + Size Limit)
     if (url.pathname === '/api/upload' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+
       try {
         const formData = await request.formData();
         const file = formData.get('file');
@@ -156,20 +220,29 @@ export default {
         const folder = ALLOWED_FOLDERS.has(folderRaw) ? folderRaw : 'attachments';
 
         if (!(file instanceof File)) {
-          return Response.json({ error: 'No file selected.' }, { status: 400 });
+          return withSecurityHeaders(
+            Response.json({ error: 'No file selected.' }, { status: 400 })
+          );
         }
 
         if (file.size > MAX_FILE_SIZE_BYTES) {
-          return Response.json(
-            { error: 'File exceeds the 10MB maximum limit.' },
-            { status: 413 }
+          return withSecurityHeaders(
+            Response.json({ error: 'File exceeds the 10MB maximum limit.' }, { status: 413 })
+          );
+        }
+
+        if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
+          return withSecurityHeaders(
+            Response.json(
+              { error: 'Only JPG, PNG, WebP, GIF, and PDF files are allowed.' },
+              { status: 415 }
+            )
           );
         }
 
         if (!env.MBA_BUCKET) {
-          return Response.json(
-            { error: 'Media storage is temporarily unavailable.' },
-            { status: 500 }
+          return withSecurityHeaders(
+            Response.json({ error: 'Service temporarily unavailable.' }, { status: 500 })
           );
         }
 
@@ -178,7 +251,7 @@ export default {
 
         await env.MBA_BUCKET.put(key, await file.arrayBuffer(), {
           httpMetadata: {
-            contentType: file.type || 'application/octet-stream',
+            contentType: file.type,
           },
         });
 
@@ -187,45 +260,60 @@ export default {
           ? `${baseUrl}/${key}`
           : `/api/file?key=${encodeURIComponent(key)}`;
 
-        return Response.json({ url: publicUrl, key });
+        return withSecurityHeaders(Response.json({ url: publicUrl, key }));
       } catch {
-        return Response.json(
-          { error: 'Connection error while uploading file. Please try again.' },
-          { status: 500 }
+        return withSecurityHeaders(
+          Response.json(
+            { error: 'Connection error while uploading file. Please try again.' },
+            { status: 500 }
+          )
         );
       }
     }
 
-    // 2. Media File Proxy
+    // 2. Secure Media File Proxy (prevents path traversal)
     if (url.pathname === '/api/file' && request.method === 'GET') {
       const key = url.searchParams.get('key');
-      if (!key) return new Response('Not found', { status: 400 });
-      if (!env.MBA_BUCKET) return new Response('Unavailable', { status: 500 });
+      if (!key || key.includes('..') || !/^(logos|profiles|attachments)\//.test(key)) {
+        return withSecurityHeaders(new Response('Not found', { status: 404 }));
+      }
+      if (!env.MBA_BUCKET) {
+        return withSecurityHeaders(new Response('Unavailable', { status: 500 }));
+      }
 
       const object = await env.MBA_BUCKET.get(key);
-      if (!object) return new Response('Not found', { status: 404 });
+      if (!object) {
+        return withSecurityHeaders(new Response('Not found', { status: 404 }));
+      }
 
       const headers = new Headers();
       object.writeHttpMetadata(headers);
       headers.set('etag', object.httpEtag);
       headers.set('cache-control', 'public, max-age=31536000, immutable');
-      return new Response(object.body, { headers });
+      return withSecurityHeaders(new Response(object.body, { headers }));
     }
 
-    // 3. Email Notification Endpoint (CV Accepted, Interview Details, Hired, Password Reset)
+    // 3. Secure Email Notification Endpoint (Same-Origin + Server-Side Secret Only)
     if (url.pathname === '/api/send-email' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+
       try {
         const body = (await request.json()) as EmailPayload;
         const toEmail = body.toEmail?.trim();
 
-        if (!toEmail) {
-          return Response.json({ error: 'Missing recipient email.' }, { status: 400 });
+        if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+          return withSecurityHeaders(
+            Response.json({ error: 'Invalid recipient email.' }, { status: 400 })
+          );
         }
 
         if (!env.RESEND_API_KEY) {
-          return Response.json(
-            { error: 'Email service is temporarily unavailable.' },
-            { status: 500 }
+          return withSecurityHeaders(
+            Response.json({ error: 'Email service is temporarily unavailable.' }, { status: 500 })
           );
         }
 
@@ -248,28 +336,33 @@ export default {
         });
 
         if (!res.ok) {
-          return Response.json(
-            { error: 'Could not deliver email at this time.' },
-            { status: res.status }
+          return withSecurityHeaders(
+            Response.json(
+              { error: 'Could not deliver email at this time.' },
+              { status: res.status }
+            )
           );
         }
 
-        const data = await res.json();
-        return Response.json({ ok: true, data });
+        return withSecurityHeaders(Response.json({ ok: true }));
       } catch {
-        return Response.json(
-          { error: 'Connection error while sending email.' },
-          { status: 500 }
+        return withSecurityHeaders(
+          Response.json(
+            { error: 'Connection error while sending email.' },
+            { status: 500 }
+          )
         );
       }
     }
 
-    // 4. Serve Static SPA Assets with index.html fallback
+    // 4. Serve Static SPA Assets with Security Headers
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status === 404 && request.method === 'GET') {
       const indexUrl = new URL('/index.html', request.url);
-      return env.ASSETS.fetch(new Request(indexUrl, request));
+      return withSecurityHeaders(
+        await env.ASSETS.fetch(new Request(indexUrl, request))
+      );
     }
-    return assetResponse;
+    return withSecurityHeaders(assetResponse);
   },
 };

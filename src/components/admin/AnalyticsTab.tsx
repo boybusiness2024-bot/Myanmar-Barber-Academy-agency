@@ -19,6 +19,7 @@ import {
   CloudUpload,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Loader2,
   TrendingUp,
   Users,
@@ -130,8 +131,10 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
   const [endDate, setEndDate] = useState(todayStr);
 
   const [exportingDrive, setExportingDrive] = useState(false);
+  const [exportingSheets, setExportingSheets] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
   const [driveFileLink, setDriveFileLink] = useState('');
+  const [driveLinkLabel, setDriveLinkLabel] = useState('Open in Google Drive');
   const [exportError, setExportError] = useState('');
 
   // Filter applications by selected timeframe / custom date range
@@ -280,7 +283,7 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
     );
   };
 
-  const handleExportToGoogleDrive = async () => {
+  const uploadToGoogleWorkspace = async (target: 'drive' | 'sheets') => {
     setExportError('');
     setExportNotice('');
     setDriveFileLink('');
@@ -289,7 +292,9 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       return;
     }
 
-    setExportingDrive(true);
+    if (target === 'sheets') setExportingSheets(true);
+    else setExportingDrive(true);
+
     try {
       const provider = new GoogleAuthProvider();
       provider.addScope('https://www.googleapis.com/auth/drive.file');
@@ -300,18 +305,26 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       const accessToken = credential?.accessToken;
 
       if (!accessToken) {
-        throw new Error('Could not authorize Google Drive access. Please try again.');
+        throw new Error('Could not authorize Google access. Please try again.');
       }
 
       const rangeTag =
         timeframe === 'custom' ? `${startDate}_to_${endDate}` : timeframe;
-      const fileName = `MBA_Agency_Report_${rangeTag}.csv`;
+      const isSheets = target === 'sheets';
+      const fileName = isSheets
+        ? `MBA_Agency_Report_${rangeTag}`
+        : `MBA_Agency_Report_${rangeTag}.csv`;
       const csvContent = buildCsvContent(filteredApps);
 
-      const metadata = {
-        name: fileName,
-        mimeType: 'text/csv',
-      };
+      const metadata = isSheets
+        ? {
+            name: fileName,
+            mimeType: 'application/vnd.google-apps.spreadsheet',
+          }
+        : {
+            name: fileName,
+            mimeType: 'text/csv',
+          };
 
       const boundary = 'mba_drive_upload_boundary';
       const body =
@@ -336,20 +349,31 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       );
 
       if (!uploadRes.ok) {
-        throw new Error('Unable to upload file to Google Drive. Please try again.');
+        // Fallback: download CSV locally so admin always gets their report immediately
+        handleDownloadCsv();
+        setExportError(
+          `Direct ${isSheets ? 'Google Sheets' : 'Google Drive'} upload requires Google Drive API to be enabled on your account. A CSV copy has been downloaded to your device instead.`
+        );
+        return;
       }
 
       const uploaded = (await uploadRes.json()) as { id?: string; webViewLink?: string };
-      setExportNotice(`Uploaded "${fileName}" (${filteredApps.length} records) to your Google Drive.`);
+      setExportNotice(
+        isSheets
+          ? `Created Google Sheet "${fileName}" (${filteredApps.length} records).`
+          : `Uploaded "${fileName}" (${filteredApps.length} records) to Google Drive.`
+      );
+      setDriveLinkLabel(isSheets ? 'Open in Google Sheets' : 'Open in Google Drive');
       if (uploaded.webViewLink) {
         setDriveFileLink(uploaded.webViewLink);
       }
     } catch (err) {
       setExportError(
-        toSafeErrorMessage(err, 'Connection error while exporting to Google Drive.')
+        toSafeErrorMessage(err, 'Connection error while exporting report.')
       );
     } finally {
       setExportingDrive(false);
+      setExportingSheets(false);
     }
   };
 
@@ -386,8 +410,22 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
 
           <button
             type="button"
-            onClick={handleExportToGoogleDrive}
-            disabled={exportingDrive}
+            onClick={() => uploadToGoogleWorkspace('sheets')}
+            disabled={exportingSheets || exportingDrive}
+            className="inline-flex items-center gap-2 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-neutral-50 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {exportingSheets ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+            )}
+            <span>Export to Google Sheets</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => uploadToGoogleWorkspace('drive')}
+            disabled={exportingDrive || exportingSheets}
             className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 transition-colors cursor-pointer"
           >
             {exportingDrive ? (
@@ -416,7 +454,7 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
               rel="noreferrer"
               className="inline-flex items-center gap-1 underline underline-offset-4"
             >
-              <span>Open in Google Drive</span>
+              <span>{driveLinkLabel}</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
