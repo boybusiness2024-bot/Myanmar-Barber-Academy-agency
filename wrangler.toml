@@ -1,0 +1,8 @@
+name = "myanmar-barber-academy-agency"
+compatibility_date = "2025-02-01"
+pages_build_output_dir = "dist"
+
+# Cloudflare R2 Bucket Binding for Logos, Profile Photos & CV Attachments
+[[r2_buckets]]
+binding = "MBA_BUCKET"
+bucket_name = "mba-agency-media"
