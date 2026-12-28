@@ -152,7 +152,12 @@ export default {
       }
     }
 
-    // 4. Serve static SPA assets
-    return env.ASSETS.fetch(request);
+    // 4. Serve static SPA assets with automatic index.html fallback for React Router
+    const assetResponse = await env.ASSETS.fetch(request);
+    if (assetResponse.status === 404 && request.method === 'GET') {
+      const indexUrl = new URL('/index.html', request.url);
+      return env.ASSETS.fetch(new Request(indexUrl, request));
+    }
+    return assetResponse;
   },
 };
