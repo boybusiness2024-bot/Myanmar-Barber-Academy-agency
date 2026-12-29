@@ -19,8 +19,11 @@ import { sendPasswordResetCodeEmail } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 
 export function AdminLoginPage() {
-  const { adminSession, loginAdminWithCredentials, loginSuperAdminWithGoogle } =
-    useAuth();
+  const {
+    logoutAdmin,
+    loginAdminWithCredentials,
+    loginSuperAdminWithGoogle,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [username, setUsername] = useState('');
@@ -43,11 +46,12 @@ export function AdminLoginPage() {
   const [newResetPassword, setNewResetPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
 
+  // Always require explicit Admin authentication when opening /admin/login
+  // so no stale session or empty dashboard preview is ever shown to visitors
   useEffect(() => {
-    if (adminSession) {
-      navigate('/admin', { replace: true });
-    }
-  }, [adminSession, navigate]);
+    logoutAdmin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

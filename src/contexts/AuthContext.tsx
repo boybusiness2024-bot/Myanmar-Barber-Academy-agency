@@ -76,7 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => {
     try {
-      const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+      const raw = sessionStorage.getItem(ADMIN_SESSION_KEY);
       return raw ? (JSON.parse(raw) as AdminSession) : null;
     } catch {
       return null;
@@ -130,6 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const profile = await syncFirebaseUser(cred.user);
+      // Clear any previous admin session when signing in as an applicant user
+      persistAdminSession(null);
+      clearAdminGoogleToken();
       setUser(profile);
       return profile;
     } catch (err) {
@@ -145,6 +148,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       const profile = await syncFirebaseUser(cred.user);
+      persistAdminSession(null);
+      clearAdminGoogleToken();
       setUser(profile);
       return profile;
     } catch (err) {
@@ -155,6 +160,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logoutUser = async (): Promise<void> => {
     try {
       if (auth) await signOut(auth);
+      persistAdminSession(null);
+      clearAdminGoogleToken();
       setUser(null);
     } catch (err) {
       throw new Error(toSafeErrorMessage(err, 'Connection error while signing out.'));
@@ -192,10 +199,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const persistAdminSession = (session: AdminSession | null) => {
     setAdminSession(session);
-    if (session) {
-      localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-    } else {
+    try {
+      // Remove any legacy localStorage admin session from earlier versions
       localStorage.removeItem(ADMIN_SESSION_KEY);
+      if (session) {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+      } else {
+        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      }
+    } catch {
+      // ignore storage errors
     }
   };
 
