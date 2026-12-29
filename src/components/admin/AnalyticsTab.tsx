@@ -703,9 +703,9 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
             No records in this timeframe.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-72 overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+              <thead className="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                 <tr>
                   <th className="px-5 py-3">Period</th>
                   <th className="px-5 py-3">Total Applied</th>

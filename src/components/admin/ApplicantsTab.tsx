@@ -5,6 +5,7 @@ import {
   Bell,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -82,6 +83,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const { adminSession, hasPermission } = useAuth();
   const [gradeFilter, setGradeFilter] = useState<'ALL' | 'A' | 'B' | 'C' | 'UNASSIGNED'>('ALL');
   const [stageFilter, setStageFilter] = useState<StageFilter>('ALL');
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -527,16 +530,26 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     return applications.filter((a) => normalizeStage(a.status) === key).length;
   };
 
-  const STAGE_PILLS: { key: StageFilter; label: string }[] = [
+  const PRIMARY_STAGE_PILLS: { key: StageFilter; label: string }[] = [
     { key: 'ALL', label: 'All' },
     { key: 'pending', label: 'Pending' },
-    { key: 'cv_accepted', label: 'Stage 1: Active' },
-    { key: 'interview', label: 'Stage 2: Interview' },
-    { key: 'interview_failed', label: 'Not Passed' },
-    { key: 'recalled', label: 'Recalled' },
-    { key: 'hired', label: 'Stage 3: Hired' },
-    { key: 'banned', label: 'Banned' },
+    { key: 'cv_accepted', label: 'Stage 1' },
+    { key: 'interview', label: 'Stage 2' },
   ];
+
+  const MORE_STAGE_PILLS: {
+    key: StageFilter;
+    label: string;
+    tone: 'emerald' | 'amber' | 'violet' | 'red';
+  }[] = [
+    { key: 'hired', label: 'Stage 3: Hired', tone: 'emerald' },
+    { key: 'interview_failed', label: 'Interview Not Passed', tone: 'amber' },
+    { key: 'recalled', label: 'Recalled', tone: 'violet' },
+    { key: 'banned', label: 'Banned Users', tone: 'red' },
+  ];
+
+  const activeMoreStage = MORE_STAGE_PILLS.find((p) => p.key === stageFilter);
+  const activeGradeMeta = GRADE_TABS.find((g) => g.key === gradeFilter);
 
   const stageBadge = (app: ApplicationRecord) => {
     if (app.banned) {
@@ -590,221 +603,316 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h2 className="text-2xl font-extrabold tracking-tight text-black">
-          Applicants Directory
-        </h2>
-        <p className="mt-1 text-xs text-neutral-500">
-          Filter barbers by Skill Grade (A / B / C) or workflow stage. Click <strong>View All</strong> to inspect full CVs and manage the 3-stage hiring workflow.
-        </p>
-      </div>
-
-      {/* Organized Quick Filter Bar: Stage & Status Pills + Grade Tabs + Search */}
-      <div className="card-elevated space-y-3.5 rounded-2xl p-4">
-        {/* Search Input */}
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search applicants by name, phone number, or Gmail..."
-            className="w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-10 pr-4 text-sm text-black focus:border-black focus:outline-none"
-          />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 animate-fade-in">
+      {/* FIXED TOP HEADER + SLEEK SINGLE-ROW TOOLBAR (Independent of scrolling list!) */}
+      <div className="shrink-0 space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-extrabold tracking-tight text-black sm:text-2xl">
+              Applicants Directory
+            </h2>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Showing{' '}
+              <strong className="text-black tabular-nums">
+                {filtered.length === 0 ? 0 : startIdx + 1}–
+                {Math.min(startIdx + PAGE_SIZE, filtered.length)}
+              </strong>{' '}
+              of <strong className="text-black tabular-nums">{filtered.length}</strong> applicants
+            </p>
+          </div>
+          <span className="hidden rounded-full border border-neutral-200 bg-white px-3 py-1 text-[11px] font-semibold text-neutral-600 sm:inline-flex tabular-nums">
+            Page {safePage} / {totalPages}
+          </span>
         </div>
 
-        {/* Status / Stage Quick Filter Pills (includes Recalled & Banned directly!) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-            <Filter className="h-3 w-3" />
-            <span>Status &amp; Stage Filter</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {STAGE_PILLS.map((pill) => {
-              const active = stageFilter === pill.key;
-              const cnt = countByStage(pill.key);
-              const isBannedPill = pill.key === 'banned';
-              const isRecallPill = pill.key === 'recalled';
-              return (
-                <button
-                  key={pill.key}
-                  type="button"
-                  onClick={() => setStageFilter(pill.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? isBannedPill
-                        ? 'border-red-600 bg-red-600 text-white'
-                        : isRecallPill
-                        ? 'border-violet-700 bg-violet-700 text-white'
-                        : 'border-black bg-black text-white'
-                      : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-black hover:text-black'
-                  }`}
-                >
-                  <span>{pill.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-neutral-600'
+        {/* Clean Single-Row Toolbar: Search + Primary Tabs + More ▾ + Grade ▾ */}
+        <div className="rounded-2xl border border-neutral-200/90 bg-white p-3 shadow-xs">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            {/* Search Box */}
+            <div className="relative w-full lg:max-w-xs">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, phone, or Gmail..."
+                className="w-full rounded-xl border border-neutral-200 bg-neutral-50/80 py-2 pl-9 pr-3 text-xs font-medium text-black placeholder:text-neutral-400 focus:border-black focus:bg-white focus:outline-none transition-colors"
+              />
+            </div>
+
+            {/* Compact Filter Controls */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PRIMARY_STAGE_PILLS.map((pill) => {
+                const active = stageFilter === pill.key;
+                const cnt = countByStage(pill.key);
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => {
+                      setStageFilter(pill.key);
+                      setMoreMenuOpen(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      active
+                        ? 'border-black bg-black text-white shadow-xs'
+                        : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:text-black'
                     }`}
                   >
-                    {cnt}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Skill Grade Filter Tabs */}
-        <div className="space-y-1.5 border-t border-neutral-100 pt-3">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-            <Award className="h-3 w-3" />
-            <span>Skill Tier (Grade A / B / C)</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {GRADE_TABS.map((tab) => {
-              const active = gradeFilter === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setGradeFilter(tab.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? 'border-black bg-black text-white shadow-xs'
-                      : 'border-neutral-200 bg-white text-black hover:border-black'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-700'
-                    }`}
-                  >
-                    {countByGrade(tab.key)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Pagination Info Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
-        <span>
-          Showing{' '}
-          <strong className="text-black">
-            {filtered.length === 0 ? 0 : startIdx + 1}–
-            {Math.min(startIdx + PAGE_SIZE, filtered.length)}
-          </strong>{' '}
-          of <strong className="text-black">{filtered.length}</strong> applicants
-        </span>
-        <span>
-          Page <strong className="text-black">{safePage}</strong> of{' '}
-          <strong className="text-black">{totalPages}</strong>
-        </span>
-      </div>
-
-      {/* Icon-Rich Applicant Cards (10 per page) */}
-      {pageItems.length === 0 ? (
-        <div className="card-elevated rounded-2xl p-12 text-center text-sm text-neutral-500">
-          No applicants match your current filter.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {pageItems.map((app) => (
-            <div
-              key={app.uid}
-              className={`card-elevated flex items-center justify-between gap-4 rounded-2xl p-4 ${
-                app.banned ? 'border-red-200 bg-red-50/30' : ''
-              }`}
-            >
-              <div className="flex min-w-0 items-center gap-3.5">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
-                  {app.profilePhotoUrl ? (
-                    <img
-                      src={app.profilePhotoUrl}
-                      alt={app.applicantName}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <UserIcon className="h-6 w-6 text-neutral-400" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <UserIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
-                    <h3 className="truncate text-sm font-bold text-black">
-                      {app.applicantName}
-                    </h3>
-                    {app.grade && (
-                      <span className="shrink-0 rounded-md bg-black px-2 py-0.5 text-[10px] font-bold text-white">
-                        Grade {app.grade}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600">
-                    <Phone className="h-3 w-3 shrink-0 text-neutral-400" />
-                    <span className="truncate">{app.phone}</span>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {stageBadge(app)}
-                    {((app.interviewCount || 0) > 0 ||
-                      (app.interviewHistory?.length || 0) > 0) && (
-                      <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2 py-0.5 text-[10px] font-bold text-neutral-800">
-                        Remark: {app.interviewCount || app.interviewHistory?.length}{' '}
-                        {(app.interviewCount || app.interviewHistory?.length) === 1
-                          ? 'Interview'
-                          : 'Interviews'}
-                      </span>
-                    )}
-                    {((app.recallCount || 0) > 0 ||
-                      (app.recallHistory?.length || 0) > 0) && (
-                      <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800">
-                        Recall: {app.recallCount || app.recallHistory?.length}
-                      </span>
-                    )}
-                    <span className="text-[11px] text-neutral-400">
-                      {new Date(app.submittedAt).toLocaleDateString('en-US')}
+                    <span>{pill.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-600'
+                      }`}
+                    >
+                      {cnt}
                     </span>
-                  </div>
-                </div>
+                  </button>
+                );
+              })}
+
+              {/* "More ▾" Popover (Hired, Not Passed, Recalled, Banned) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen((v) => !v);
+                    setGradeMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    activeMoreStage
+                      ? activeMoreStage.tone === 'red'
+                        ? 'border-red-600 bg-red-600 text-white'
+                        : activeMoreStage.tone === 'violet'
+                        ? 'border-violet-700 bg-violet-700 text-white'
+                        : activeMoreStage.tone === 'amber'
+                        ? 'border-amber-600 bg-amber-600 text-white'
+                        : 'border-emerald-700 bg-emerald-700 text-white'
+                      : 'border-neutral-300 bg-neutral-50 text-black hover:border-black'
+                  }`}
+                >
+                  <Filter className="h-3 w-3" />
+                  <span>{activeMoreStage ? activeMoreStage.label : 'More'}</span>
+                  {activeMoreStage && (
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                      {countByStage(activeMoreStage.key)}
+                    </span>
+                  )}
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+
+                {moreMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setMoreMenuOpen(false)}
+                    />
+                    <div className="animate-scale-in absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-56 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                        More Status Filters
+                      </div>
+                      {MORE_STAGE_PILLS.map((item) => {
+                        const active = stageFilter === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              setStageFilter(item.key);
+                              setMoreMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-black text-white'
+                                : 'text-neutral-700 hover:bg-neutral-100 hover:text-black'
+                            }`}
+                          >
+                            <span>{item.label}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-neutral-100 text-neutral-600'
+                              }`}
+                            >
+                              {countByStage(item.key)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => openModal(app)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                <span>View All</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+              {/* Compact "Grade ▾" Dropdown (Grade A / B / C / Unassigned) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGradeMenuOpen((v) => !v);
+                    setMoreMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    gradeFilter !== 'ALL'
+                      ? 'border-black bg-black text-white'
+                      : 'border-neutral-300 bg-white text-black hover:border-black'
+                  }`}
+                >
+                  <Award className="h-3.5 w-3.5" />
+                  <span>{activeGradeMeta?.label || 'All Grades'}</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
 
-      {/* Pagination Controls (1-10, Next / Previous) */}
+                {gradeMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setGradeMenuOpen(false)}
+                    />
+                    <div className="animate-scale-in absolute right-0 z-30 mt-2 w-48 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                        Skill Grade
+                      </div>
+                      {GRADE_TABS.map((tab) => {
+                        const active = gradeFilter === tab.key;
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => {
+                              setGradeFilter(tab.key);
+                              setGradeMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-black text-white'
+                                : 'text-neutral-700 hover:bg-neutral-100 hover:text-black'
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-neutral-100 text-neutral-600'
+                              }`}
+                            >
+                              {countByGrade(tab.key)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* INDEPENDENTLY SCROLLABLE APPLICANTS LIST PANE */}
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        {pageItems.length === 0 ? (
+          <div className="card-elevated rounded-2xl p-12 text-center text-sm text-neutral-500">
+            No applicants match your current filter.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5 pb-2 md:grid-cols-2">
+            {pageItems.map((app) => (
+              <div
+                key={app.uid}
+                className={`card-elevated flex items-center justify-between gap-3 rounded-2xl p-4 ${
+                  app.banned ? 'border-red-200 bg-red-50/30' : 'bg-white'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
+                    {app.profilePhotoUrl ? (
+                      <img
+                        src={app.profilePhotoUrl}
+                        alt={app.applicantName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <UserIcon className="h-6 w-6 text-neutral-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <UserIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+                      <h3 className="truncate text-sm font-bold text-black">
+                        {app.applicantName}
+                      </h3>
+                      {app.grade && (
+                        <span className="shrink-0 rounded-md bg-black px-2 py-0.5 text-[10px] font-bold text-white">
+                          Grade {app.grade}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600">
+                      <Phone className="h-3 w-3 shrink-0 text-neutral-400" />
+                      <span className="truncate">{app.phone}</span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {stageBadge(app)}
+                      {((app.interviewCount || 0) > 0 ||
+                        (app.interviewHistory?.length || 0) > 0) && (
+                        <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2 py-0.5 text-[10px] font-bold text-neutral-800">
+                          {app.interviewCount || app.interviewHistory?.length}{' '}
+                          {(app.interviewCount || app.interviewHistory?.length) === 1
+                            ? 'Interview'
+                            : 'Interviews'}
+                        </span>
+                      )}
+                      {((app.recallCount || 0) > 0 ||
+                        (app.recallHistory?.length || 0) > 0) && (
+                        <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                          Recall: {app.recallCount || app.recallHistory?.length}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-neutral-400">
+                        {new Date(app.submittedAt).toLocaleDateString('en-US')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openModal(app)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>View All</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ANCHORED BOTTOM PAGINATION BAR */}
       {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200/90 bg-white px-4 py-2.5 shadow-xs">
           <button
             type="button"
             disabled={safePage <= 1}
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
           >
             <ChevronLeft className="h-4 w-4" />
             <span>Previous</span>
           </button>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
               <button
                 key={pageNum}
                 type="button"
                 onClick={() => setCurrentPage(pageNum)}
-                className={`h-8 w-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                className={`h-7 w-7 rounded-full text-xs font-bold tabular-nums transition-colors cursor-pointer ${
                   pageNum === safePage
                     ? 'bg-black text-white'
                     : 'border border-neutral-200 bg-white text-neutral-700 hover:border-black'
@@ -819,7 +927,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
             type="button"
             disabled={safePage >= totalPages}
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:border-black disabled:opacity-40 cursor-pointer"
           >
             <span>Next</span>
             <ChevronRight className="h-4 w-4" />
