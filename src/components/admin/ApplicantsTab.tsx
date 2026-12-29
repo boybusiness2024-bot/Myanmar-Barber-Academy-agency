@@ -191,6 +191,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       const emailRes = await sendCvAcceptedEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
       });
       await acceptApplicationCv(liveSelected.uid, emailRes.sent);
       setActionNotice(
@@ -240,6 +241,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       const emailRes = await sendInterviewEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
         interview: interviewPayload,
       });
 
@@ -273,6 +275,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       const emailRes = await sendHiredEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
         hiredCompany: finalShop,
       });
       await markApplicantHired(
@@ -313,6 +316,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       const emailRes = await sendInterviewFailedEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
         companyName: liveSelected.interview?.companyName,
         remark: remarkText,
       });

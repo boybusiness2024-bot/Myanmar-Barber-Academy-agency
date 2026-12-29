@@ -64,6 +64,7 @@ function escapeHtml(input: string | undefined): string {
 interface EmailPayload {
   type?: 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'password_reset';
   toEmail?: string;
+  replyTo?: string;
   applicantName?: string;
   companyName?: string;
   remark?: string;
@@ -324,6 +325,7 @@ export default {
             body: JSON.stringify({
               secret: env.GMAIL_WEBHOOK_SECRET || '',
               senderName: 'Myanmar Barber Academy Agency',
+              replyTo: body.replyTo?.trim() || '',
               to: toEmail,
               subject,
               html,
@@ -371,6 +373,7 @@ export default {
           body: JSON.stringify({
             from: fromAddress,
             to: [toEmail],
+            ...(body.replyTo?.trim() ? { reply_to: body.replyTo.trim() } : {}),
             subject,
             html,
           }),

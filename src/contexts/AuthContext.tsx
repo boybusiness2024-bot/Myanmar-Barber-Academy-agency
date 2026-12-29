@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
   signInWithEmailAndPassword,
@@ -25,6 +26,7 @@ import {
 } from '../lib/store';
 import { hashPassword } from '../lib/crypto';
 import { toSafeErrorMessage } from '../lib/errors';
+import { clearAdminGoogleToken, saveAdminGoogleToken } from '../lib/r2';
 import type { AdminPermission, AdminSession, UserProfile } from '../types';
 
 export const ALL_SUPER_ADMIN_PERMISSIONS: AdminPermission[] = [
@@ -254,8 +256,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginSuperAdminWithGoogle = async (): Promise<AdminSession> => {
     if (!auth) throw new Error('Connection error. Please try again.');
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const adminProvider = new GoogleAuthProvider();
+      adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+      adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
+      adminProvider.setCustomParameters({ prompt: 'select_account' });
+
+      const cred = await signInWithPopup(auth, adminProvider);
       const email = (cred.user.email || '').toLowerCase();
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken && email) {
+        saveAdminGoogleToken(oauthCred.accessToken, email);
+      }
+
       const superProfile = await getSuperAdminProfile();
 
       // 1. Super Admin Gmail match
@@ -306,9 +318,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Connection error. Please try again.');
     }
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const adminProvider = new GoogleAuthProvider();
+      adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+      adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
+      adminProvider.setCustomParameters({ prompt: 'consent' });
+
+      const cred = await signInWithPopup(auth, adminProvider);
       const email = (cred.user.email || '').toLowerCase();
       if (!email) throw new Error('Could not read Gmail address.');
+
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken) {
+        saveAdminGoogleToken(oauthCred.accessToken, email);
+      }
 
       if (adminSession.role === 'super_admin') {
         const updated = await updateSuperAdminProfile({ email });
@@ -369,6 +391,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logoutAdmin = () => {
+    clearAdminGoogleToken();
     persistAdminSession(null);
   };
 
