@@ -11,7 +11,7 @@ import {
   orderBy,
   where,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured, SUPER_ADMIN_EMAIL } from './firebase';
+import { auth, db, isFirebaseConfigured, SUPER_ADMIN_EMAIL } from './firebase';
 import { hashPassword } from './crypto';
 import type {
   AdminAccount,
@@ -438,8 +438,35 @@ export async function updateApplication(
 ): Promise<void> {
   const cleanUpdates = stripUndefined(updates);
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'applications', uid), cleanUpdates);
-    return;
+    try {
+      await updateDoc(doc(db, 'applications', uid), cleanUpdates);
+      return;
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      const isPermErr =
+        code === 'permission-denied' ||
+        msg.includes('permission-denied') ||
+        msg.includes('insufficient permissions');
+
+      // Fallback to server-verified active Admin update endpoint when direct rule denies
+      if (isPermErr && auth?.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        const apiBase = import.meta.env.VITE_API_BASE_URL || '';
+        const res = await fetch(`${apiBase}/api/admin/update-application`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ uid, updates: cleanUpdates }),
+        });
+        if (res.ok) {
+          return;
+        }
+      }
+      throw err;
+    }
   }
   const apps = readLocal<Record<string, ApplicationRecord>>(LS_KEYS.applications, {});
   if (apps[uid]) {

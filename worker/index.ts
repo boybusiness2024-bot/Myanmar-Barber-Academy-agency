@@ -90,6 +90,106 @@ async function getGoogleAdminAccessToken(sa: ServiceAccountJson): Promise<string
   return tokenData.access_token;
 }
 
+const ALLOWED_ADMIN_APP_FIELDS = new Set([
+  'applicantName',
+  'phone',
+  'answers',
+  'status',
+  'grade',
+  'interview',
+  'approvedAt',
+  'approvalEmailSent',
+  'interviewEmailSent',
+  'interviewCount',
+  'interviewHistory',
+  'lastInterviewRemark',
+  'placedAt',
+  'placedCompany',
+  'hiredEmailSent',
+  'recallCount',
+  'recallHistory',
+  'lastRecallReason',
+  'banned',
+  'banReason',
+]);
+
+function toFirestoreValue(val: unknown): Record<string, unknown> {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    return Number.isInteger(val)
+      ? { integerValue: String(val) }
+      : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => toFirestoreValue(item)) } };
+  }
+  if (typeof val === 'object') {
+    const fields: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        fields[k] = toFirestoreValue(v);
+      }
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+async function verifyActiveAdminCaller(
+  request: Request,
+  env: Env,
+  adminToken: string,
+  projectId: string
+): Promise<{ email: string; isSuperAdmin: boolean } | null> {
+  const authHeader = request.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) return null;
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as {
+    users?: Array<{ email?: string }>;
+  };
+  const email = (data.users?.[0]?.email || '').toLowerCase();
+  if (!email) return null;
+
+  const superAdminEmail = (
+    env.SUPER_ADMIN_EMAIL || 'lindeveloper1@gmail.com'
+  ).toLowerCase();
+  if (email === superAdminEmail) {
+    return { email, isSuperAdmin: true };
+  }
+
+  // Verify active Common Admin directly in Firestore adminEmails/{email}
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/adminEmails/${encodeURIComponent(email)}`;
+  const docRes = await fetch(docUrl, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  if (!docRes.ok) return null;
+
+  const docData = (await docRes.json()) as {
+    fields?: { active?: { booleanValue?: boolean } };
+  };
+  if (docData.fields?.active?.booleanValue === true) {
+    return { email, isSuperAdmin: false };
+  }
+  return null;
+}
+
 async function verifySuperAdminCaller(
   request: Request,
   env: Env,
@@ -1015,6 +1115,93 @@ export default {
       } catch {
         return withSecurityHeaders(
           Response.json({ ok: false, fallback: true }, { status: 200 })
+        );
+      }
+    }
+
+    // 3d. Server-Verified Admin Application Update Endpoint
+    // Guarantees active Common Admins & Super Admin can always update allowed workflow fields (Step 1/2/3, Recall, Grade, Ban, Edit)
+    if (url.pathname === '/api/admin/update-application' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+      if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        return withSecurityHeaders(
+          Response.json({ ok: false, error: 'Server update unavailable.' }, { status: 503 })
+        );
+      }
+
+      try {
+        const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
+        const adminToken = await getGoogleAdminAccessToken(sa);
+        const caller = await verifyActiveAdminCaller(request, env, adminToken, sa.project_id);
+        if (!caller) {
+          return withSecurityHeaders(
+            Response.json(
+              { ok: false, error: 'Not authorized to update applications.' },
+              { status: 403 }
+            )
+          );
+        }
+
+        const body = (await request.json()) as {
+          uid?: string;
+          updates?: Record<string, unknown>;
+        };
+        const uid = (body.uid || '').trim();
+        const rawUpdates = body.updates || {};
+        if (!uid || uid.includes('/')) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'Invalid applicant ID.' }, { status: 400 })
+          );
+        }
+
+        const fields: Record<string, unknown> = {};
+        const fieldPaths: string[] = [];
+        for (const [k, v] of Object.entries(rawUpdates)) {
+          if (ALLOWED_ADMIN_APP_FIELDS.has(k) && v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+            fieldPaths.push(k);
+          }
+        }
+        if (fieldPaths.length === 0) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'No valid fields to update.' }, { status: 400 })
+          );
+        }
+
+        const maskParams = fieldPaths
+          .map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`)
+          .join('&');
+        const patchUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/(default)/documents/applications/${encodeURIComponent(uid)}?${maskParams}`;
+
+        const patchRes = await fetch(patchUrl, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ fields }),
+        });
+
+        if (!patchRes.ok) {
+          return withSecurityHeaders(
+            Response.json(
+              { ok: false, error: 'Could not save application changes.' },
+              { status: 502 }
+            )
+          );
+        }
+
+        return withSecurityHeaders(Response.json({ ok: true }));
+      } catch {
+        return withSecurityHeaders(
+          Response.json(
+            { ok: false, error: 'Connection error while saving application changes.' },
+            { status: 500 }
+          )
         );
       }
     }
