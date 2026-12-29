@@ -28,6 +28,127 @@ function base64UrlEncodeString(str: string): string {
   return base64UrlEncodeBytes(new TextEncoder().encode(str));
 }
 
+function base64UrlDecodeToBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/') +
+    '==='.slice((input.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+interface VerifiedIdToken {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  signInProvider: string;
+}
+
+interface GoogleJwk {
+  kid: string;
+  kty: string;
+  alg?: string;
+  n: string;
+  e: string;
+}
+
+let cachedFirebaseJwks: { keys: GoogleJwk[]; fetchedAt: number } | null = null;
+
+async function getFirebasePublicJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  if (
+    !forceRefresh &&
+    cachedFirebaseJwks &&
+    Date.now() - cachedFirebaseJwks.fetchedAt < 30 * 60 * 1000
+  ) {
+    return cachedFirebaseJwks.keys;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+  );
+  if (!res.ok) {
+    throw new Error('Could not fetch public keys.');
+  }
+  const data = (await res.json()) as { keys?: GoogleJwk[] };
+  const keys = data.keys || [];
+  cachedFirebaseJwks = { keys, fetchedAt: Date.now() };
+  return keys;
+}
+
+async function verifyFirebaseIdToken(
+  idToken: string,
+  projectId: string
+): Promise<VerifiedIdToken | null> {
+  try {
+    const parts = idToken.split('.');
+    if (parts.length !== 3) return null;
+
+    const header = JSON.parse(
+      new TextDecoder().decode(base64UrlDecodeToBytes(parts[0]))
+    ) as { alg?: string; kid?: string };
+    if (header.alg !== 'RS256' || !header.kid) return null;
+
+    const payload = JSON.parse(
+      new TextDecoder().decode(base64UrlDecodeToBytes(parts[1]))
+    ) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      exp?: number;
+      email?: string;
+      email_verified?: boolean;
+      firebase?: { sign_in_provider?: string };
+    };
+
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      payload.aud !== projectId ||
+      payload.iss !== `https://securetoken.google.com/${projectId}` ||
+      !payload.sub ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= now - 30
+    ) {
+      return null;
+    }
+
+    let keys = await getFirebasePublicJwks(false);
+    let jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      keys = await getFirebasePublicJwks(true);
+      jwk = keys.find((k) => k.kid === header.kid);
+    }
+    if (!jwk) return null;
+
+    const pubKey = await crypto.subtle.importKey(
+      'jwk',
+      jwk as JsonWebKey,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+
+    const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    const signature = base64UrlDecodeToBytes(parts[2]);
+    const valid = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      pubKey,
+      signature,
+      signingInput
+    );
+    if (!valid) return null;
+
+    return {
+      uid: payload.sub,
+      email: (payload.email || '').toLowerCase(),
+      emailVerified: Boolean(payload.email_verified),
+      signInProvider: payload.firebase?.sign_in_provider || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function pemToArrayBuffer(pem: string): ArrayBuffer {
   const cleaned = pem
     .replace(/\\n/g, '\n')
@@ -148,23 +269,8 @@ async function verifyActiveAdminCaller(
   const idToken = authHeader.slice('Bearer '.length).trim();
   if (!idToken) return null;
 
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ idToken }),
-    }
-  );
-  if (!res.ok) return null;
-
-  const data = (await res.json()) as {
-    users?: Array<{ email?: string }>;
-  };
-  const email = (data.users?.[0]?.email || '').toLowerCase();
+  const verified = await verifyFirebaseIdToken(idToken, projectId);
+  const email = (verified?.email || '').toLowerCase();
   if (!email) return null;
 
   const superAdminEmail = (
@@ -174,26 +280,58 @@ async function verifyActiveAdminCaller(
     return { email, isSuperAdmin: true };
   }
 
-  // Verify active Common Admin directly in Firestore adminEmails/{email}
+  // 1. Verify active Common Admin directly in Firestore adminEmails/{email}
   const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/adminEmails/${encodeURIComponent(email)}`;
   const docRes = await fetch(docUrl, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
-  if (!docRes.ok) return null;
-
-  const docData = (await docRes.json()) as {
-    fields?: { active?: { booleanValue?: boolean } };
-  };
-  if (docData.fields?.active?.booleanValue === true) {
-    return { email, isSuperAdmin: false };
+  if (docRes.ok) {
+    const docData = (await docRes.json()) as {
+      fields?: { active?: { booleanValue?: boolean } };
+    };
+    if (docData.fields?.active?.booleanValue === true) {
+      return { email, isSuperAdmin: false };
+    }
   }
+
+  // 2. Fallback lookup in admins collection by email (in case index wasn't synced yet)
+  const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`;
+  const queryRes = await fetch(queryUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'admins' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'email' },
+            op: 'EQUAL',
+            value: { stringValue: email },
+          },
+        },
+        limit: 1,
+      },
+    }),
+  });
+  if (queryRes.ok) {
+    const rows = (await queryRes.json()) as Array<{
+      document?: { fields?: { active?: { booleanValue?: boolean } } };
+    }>;
+    if (rows.some((r) => r.document?.fields?.active?.booleanValue === true)) {
+      return { email, isSuperAdmin: false };
+    }
+  }
+
   return null;
 }
 
 async function verifySuperAdminCaller(
   request: Request,
   env: Env,
-  adminToken: string,
+  _adminToken: string,
   projectId: string
 ): Promise<boolean> {
   const authHeader = request.headers.get('Authorization') || '';
@@ -205,25 +343,12 @@ async function verifySuperAdminCaller(
     env.SUPER_ADMIN_EMAIL || 'lindeveloper1@gmail.com'
   ).toLowerCase();
 
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ idToken }),
-    }
+  const verified = await verifyFirebaseIdToken(idToken, projectId);
+  if (!verified?.email) return false;
+  return (
+    verified.email === superAdminEmail &&
+    (verified.emailVerified || verified.signInProvider === 'password')
   );
-  if (!res.ok) return false;
-
-  const data = (await res.json()) as {
-    users?: Array<{ email?: string; emailVerified?: boolean }>;
-  };
-  const caller = data.users?.[0];
-  if (!caller?.email) return false;
-  return caller.email.toLowerCase() === superAdminEmail && caller.emailVerified === true;
 }
 
 const ALLOWED_FOLDERS = new Set(['logos', 'profiles', 'attachments']);
@@ -1189,7 +1314,11 @@ export default {
         if (!patchRes.ok) {
           return withSecurityHeaders(
             Response.json(
-              { ok: false, error: 'Could not save application changes.' },
+              {
+                ok: false,
+                code: `PATCH_${patchRes.status}`,
+                error: `Could not save application changes (code ${patchRes.status}).`,
+              },
               { status: 502 }
             )
           );

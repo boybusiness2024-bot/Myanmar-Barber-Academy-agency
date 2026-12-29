@@ -451,7 +451,7 @@ export async function updateApplication(
 
       // Fallback to server-verified active Admin update endpoint when direct rule denies
       if (isPermErr && auth?.currentUser) {
-        const idToken = await auth.currentUser.getIdToken();
+        const idToken = await auth.currentUser.getIdToken(true);
         const apiBase = import.meta.env.VITE_API_BASE_URL || '';
         const res = await fetch(`${apiBase}/api/admin/update-application`, {
           method: 'POST',
@@ -463,6 +463,12 @@ export async function updateApplication(
         });
         if (res.ok) {
           return;
+        }
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        if (errBody?.error) {
+          throw new Error(errBody.error);
         }
       }
       throw err;

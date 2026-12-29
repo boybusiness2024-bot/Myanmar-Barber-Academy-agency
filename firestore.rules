@@ -51,28 +51,28 @@ service cloud.firestore {
     //   - email: string (required, valid email, matches auth token email on create, max 254 chars, immutable)
     //   - applicantName: string (required, 1..150 chars; admin-editable)
     //   - phone: string (required, 1..40 chars; admin-editable)
-    //   - profilePhotoUrl: string (required, valid http(s) or /api/file?... URL, max 2048 chars; owner may update ONLY this field)
+    //   - profilePhotoUrl: string (required; valid http(s) or /api/file?... URL, max 2048 chars on create & owner photo update; immutable/untouched on admin update)
     //   - answers: map (required, max 50 keys; admin-editable)
     //   - answerLabels: map (required, max 50 keys, immutable)
-    //   - answerTypes: map (optional, max 50 keys, immutable)
+    //   - answerTypes: map | null (optional, max 50 keys, immutable)
     //   - status: string (required, enum: pending|cv_accepted|approved|interview|interview_failed|recalled|hired|placed|rejected; must be 'pending' on create)
-    //   - grade: null | string (required, null or enum: A|B|C; must be null on create)
+    //   - grade: null | string (required on create, null or enum: A|B|C; must be null on create)
     //   - submittedAt: string (required, ISO 8601 date string, max 64 chars, immutable)
-    //   - approvedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
-    //   - approvalEmailSent: bool (optional; admin-only)
-    //   - interview: map (optional, validated InterviewInfo map; admin-only)
-    //   - interviewEmailSent: bool (optional; admin-only)
-    //   - interviewCount: int (optional, 0..100; admin-only)
-    //   - interviewHistory: list (optional, max 50 InterviewHistoryItem maps; admin-only)
-    //   - lastInterviewRemark: string (optional, 0..1000 chars; admin-only)
-    //   - placedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
-    //   - placedCompany: string (optional, 1..200 chars; admin-only)
-    //   - hiredEmailSent: bool (optional; admin-only)
-    //   - recallCount: int (optional, 0..100; admin-only)
-    //   - recallHistory: list (optional, max 50 RecallHistoryItem maps; admin-only)
-    //   - lastRecallReason: string (optional, 0..1000 chars; admin-only)
-    //   - banned: bool (optional; admin-only)
-    //   - banReason: string (optional, 0..500 chars; admin-only)
+    //   - approvedAt: string | null (optional, empty string or ISO 8601 date string, max 64 chars; admin-only)
+    //   - approvalEmailSent: bool | null (optional; admin-only)
+    //   - interview: map | null (optional, validated InterviewInfo map or null; admin-only)
+    //   - interviewEmailSent: bool | null (optional; admin-only)
+    //   - interviewCount: number | null (optional, 0..100; admin-only)
+    //   - interviewHistory: list | null (optional, max 50 InterviewHistoryItem maps; admin-only)
+    //   - lastInterviewRemark: string | null (optional, 0..1000 chars; admin-only)
+    //   - placedAt: string | null (optional, empty string or ISO 8601 date string, max 64 chars; admin-only)
+    //   - placedCompany: string | null (optional, 0..200 chars; admin-only)
+    //   - hiredEmailSent: bool | null (optional; admin-only)
+    //   - recallCount: number | null (optional, 0..100; admin-only)
+    //   - recallHistory: list | null (optional, max 50 RecallHistoryItem maps; admin-only)
+    //   - lastRecallReason: string | null (optional, 0..1000 chars; admin-only)
+    //   - banned: bool | null (optional; admin-only)
+    //   - banReason: string | null (optional, 0..500 chars; admin-only)
     //
     // Collection: admins
     // Document ID: {adminId}
@@ -268,6 +268,18 @@ service cloud.firestore {
       return url is string && (url == '' || isValidUrl(url));
     }
 
+    // Validate HTTP(S) URL format and length (e.g. Google Maps links)
+    function isValidHttpUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    // Validate null, empty string, or valid HTTP(S) URL
+    function isValidOptionalHttpUrl(url) {
+      return url == null || (url is string && (url == '' || isValidHttpUrl(url)));
+    }
+
     // Validate email format and length
     function isValidEmail(email) {
       return email is string &&
@@ -361,13 +373,42 @@ service cloud.firestore {
         isStringInRange(interview.date, 4, 30) &&
         isStringInRange(interview.startTime, 1, 20) &&
         isStringInRange(interview.endTime, 1, 20) &&
-        (!('notes' in interview) || isStringInRange(interview.notes, 0, 2000)) &&
-        (!('mapLink' in interview) || isValidOptionalUrl(interview.mapLink)) &&
+        (!('notes' in interview) || interview.notes == null || isStringInRange(interview.notes, 0, 2000)) &&
+        (!('mapLink' in interview) || isValidOptionalHttpUrl(interview.mapLink)) &&
         isValidDateString(interview.confirmedAt) &&
         isStringInRange(interview.confirmedBy, 1, 150) &&
-        (!('readByUser' in interview) || interview.readByUser is bool);
+        (!('readByUser' in interview) || interview.readByUser == null || interview.readByUser is bool);
     }
 
+    // Validates all admin-modifiable & workflow fields on applications/{uid} (used on both create and update)
+    function isValidApplicationMutableFields(data) {
+      return hasRequiredFields(['applicantName', 'phone', 'answers', 'status']) &&
+        isStringInRange(data.applicantName, 1, 150) &&
+        isStringInRange(data.phone, 1, 40) &&
+        data.answers is map && data.answers.size() <= 50 &&
+        data.status in [
+          'pending', 'cv_accepted', 'approved', 'interview',
+          'interview_failed', 'recalled', 'hired', 'placed', 'rejected'
+        ] &&
+        (!('grade' in data) || data.grade == null || data.grade in ['A', 'B', 'C']) &&
+        (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt == '' || isValidDateString(data.approvedAt)) &&
+        (!('approvalEmailSent' in data) || data.approvalEmailSent == null || data.approvalEmailSent is bool) &&
+        (!('interview' in data) || data.interview == null || isValidInterview(data.interview)) &&
+        (!('interviewEmailSent' in data) || data.interviewEmailSent == null || data.interviewEmailSent is bool) &&
+        (!('interviewCount' in data) || data.interviewCount == null || (data.interviewCount is number && data.interviewCount >= 0 && data.interviewCount <= 100)) &&
+        (!('interviewHistory' in data) || data.interviewHistory == null || isValidList(data.interviewHistory, 50)) &&
+        (!('lastInterviewRemark' in data) || data.lastInterviewRemark == null || isStringInRange(data.lastInterviewRemark, 0, 1000)) &&
+        (!('placedAt' in data) || data.placedAt == null || data.placedAt == '' || isValidDateString(data.placedAt)) &&
+        (!('placedCompany' in data) || data.placedCompany == null || isStringInRange(data.placedCompany, 0, 200)) &&
+        (!('hiredEmailSent' in data) || data.hiredEmailSent == null || data.hiredEmailSent is bool) &&
+        (!('recallCount' in data) || data.recallCount == null || (data.recallCount is number && data.recallCount >= 0 && data.recallCount <= 100)) &&
+        (!('recallHistory' in data) || data.recallHistory == null || isValidList(data.recallHistory, 50)) &&
+        (!('lastRecallReason' in data) || data.lastRecallReason == null || isStringInRange(data.lastRecallReason, 0, 1000)) &&
+        (!('banned' in data) || data.banned == null || data.banned is bool) &&
+        (!('banReason' in data) || data.banReason == null || isStringInRange(data.banReason, 0, 500));
+    }
+
+    // Strict full-document validator for new application creation
     function isValidApplication(data, uid) {
       return hasOnlyAllowedFields([
           'id', 'uid', 'email', 'applicantName', 'phone', 'profilePhotoUrl',
@@ -387,33 +428,23 @@ service cloud.firestore {
         data.id is string && data.id == uid &&
         data.uid is string && data.uid == uid &&
         isValidEmail(data.email) &&
-        isStringInRange(data.applicantName, 1, 150) &&
-        isStringInRange(data.phone, 1, 40) &&
         isValidUrl(data.profilePhotoUrl) &&
-        data.answers is map && data.answers.size() <= 50 &&
         data.answerLabels is map && data.answerLabels.size() <= 50 &&
-        (!('answerTypes' in data) || (data.answerTypes is map && data.answerTypes.size() <= 50)) &&
-        data.status in [
-          'pending', 'cv_accepted', 'approved', 'interview',
-          'interview_failed', 'recalled', 'hired', 'placed', 'rejected'
-        ] &&
-        (data.grade == null || data.grade in ['A', 'B', 'C']) &&
+        (!('answerTypes' in data) || data.answerTypes == null || (data.answerTypes is map && data.answerTypes.size() <= 50)) &&
         isValidDateString(data.submittedAt) &&
-        (!('approvedAt' in data) || isValidDateString(data.approvedAt)) &&
-        (!('approvalEmailSent' in data) || data.approvalEmailSent is bool) &&
-        (!('interview' in data) || isValidInterview(data.interview)) &&
-        (!('interviewEmailSent' in data) || data.interviewEmailSent is bool) &&
-        (!('interviewCount' in data) || (data.interviewCount is int && data.interviewCount >= 0 && data.interviewCount <= 100)) &&
-        (!('interviewHistory' in data) || isValidList(data.interviewHistory, 50)) &&
-        (!('lastInterviewRemark' in data) || isStringInRange(data.lastInterviewRemark, 0, 1000)) &&
-        (!('placedAt' in data) || isValidDateString(data.placedAt)) &&
-        (!('placedCompany' in data) || isStringInRange(data.placedCompany, 1, 200)) &&
-        (!('hiredEmailSent' in data) || data.hiredEmailSent is bool) &&
-        (!('recallCount' in data) || (data.recallCount is int && data.recallCount >= 0 && data.recallCount <= 100)) &&
-        (!('recallHistory' in data) || isValidList(data.recallHistory, 50)) &&
-        (!('lastRecallReason' in data) || isStringInRange(data.lastRecallReason, 0, 1000)) &&
-        (!('banned' in data) || data.banned is bool) &&
-        (!('banReason' in data) || isStringInRange(data.banReason, 0, 500));
+        isValidApplicationMutableFields(data);
+    }
+
+    // Validator for owner profilePhotoUrl update on existing/legacy applications
+    function isValidApplicationOwnerPhotoUpdate(data) {
+      return isValidUrl(data.profilePhotoUrl) &&
+        isValidApplicationMutableFields(data);
+    }
+
+    // Validator for admin updates on existing/legacy/recalled applications
+    // (immutable fields are enforced unchanged by areImmutableFieldsUnchanged in the update rule)
+    function isValidApplicationAdminUpdate(data) {
+      return isValidApplicationMutableFields(data);
     }
 
     function isValidAdminAccount(data, adminId) {
@@ -593,7 +624,7 @@ service cloud.firestore {
             'recallCount', 'recallHistory', 'lastRecallReason',
             'banned', 'banReason'
           ]) &&
-          isValidApplication(request.resource.data, uid)
+          isValidApplicationOwnerPhotoUpdate(request.resource.data)
         ) || (
           isAdmin() &&
           uidNotModified() &&
@@ -610,7 +641,7 @@ service cloud.firestore {
             'id', 'uid', 'email', 'profilePhotoUrl',
             'answerLabels', 'answerTypes', 'submittedAt'
           ]) &&
-          isValidApplication(request.resource.data, uid)
+          isValidApplicationAdminUpdate(request.resource.data)
         );
 
       // Delete: Super Admin or Admin with explicit 'delete_users' permission
