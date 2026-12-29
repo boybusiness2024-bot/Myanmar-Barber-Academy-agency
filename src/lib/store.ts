@@ -631,21 +631,64 @@ export function subscribeAdmins(
 }
 
 export async function syncAdminEmailIndex(admin: AdminAccount): Promise<void> {
-  if (!isFirebaseConfigured || !db || !admin.email) return;
-  const normalizedEmail = admin.email.trim().toLowerCase();
-  if (!normalizedEmail) return;
+  if (!isFirebaseConfigured || !db) return;
+  const normalizedUsername = admin.username.trim().toLowerCase();
+  const normalizedEmail = (admin.email || '').trim().toLowerCase();
 
-  await setDoc(doc(db, 'adminEmails', normalizedEmail), {
-    email: normalizedEmail,
-    adminId: admin.id,
-    username: admin.username,
-    displayName: admin.displayName,
-    photoUrl: admin.photoUrl || '',
-    role: admin.role,
-    permissions: admin.permissions,
-    active: admin.active,
+  if (normalizedEmail) {
+    await setDoc(doc(db, 'adminEmails', normalizedEmail), {
+      email: normalizedEmail,
+      adminId: admin.id,
+      username: normalizedUsername,
+      displayName: admin.displayName,
+      photoUrl: admin.photoUrl || '',
+      role: admin.role,
+      permissions: admin.permissions,
+      active: admin.active,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (normalizedUsername) {
+      await setDoc(doc(db, 'adminUsernames', normalizedUsername), {
+        username: normalizedUsername,
+        email: normalizedEmail,
+        adminId: admin.id,
+        active: admin.active,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }
+}
+
+export async function updateOwnAdminEmailProfile(
+  email: string,
+  updates: { displayName?: string; photoUrl?: string }
+): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if (!clean || !isFirebaseConfigured || !db) return;
+  const payload = stripUndefined({
+    ...(updates.displayName ? { displayName: updates.displayName.trim() } : {}),
+    ...(updates.photoUrl !== undefined ? { photoUrl: updates.photoUrl } : {}),
     updatedAt: new Date().toISOString(),
   });
+  await updateDoc(doc(db, 'adminEmails', clean), payload);
+}
+
+export async function getEmailByAdminUsername(username: string): Promise<string | null> {
+  const clean = username.trim().toLowerCase();
+  if (!clean || !isFirebaseConfigured || !db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'adminUsernames', clean));
+    if (snap.exists()) {
+      const data = snap.data() as { email?: string; active?: boolean };
+      if (data.email && data.active !== false) {
+        return data.email.toLowerCase();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 export function subscribeAdminEmailAccess(
@@ -814,6 +857,12 @@ export async function deleteAdminAccount(id: string): Promise<void> {
     await deleteDoc(ref);
     if (prevEmail) {
       await deleteDoc(doc(db, 'adminEmails', prevEmail)).catch(() => {});
+    }
+    const prevUsername = prevSnap?.exists()
+      ? ((prevSnap.data() as AdminAccount).username || '').toLowerCase()
+      : '';
+    if (prevUsername) {
+      await deleteDoc(doc(db, 'adminUsernames', prevUsername)).catch(() => {});
     }
     return;
   }

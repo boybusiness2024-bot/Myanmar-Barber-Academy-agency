@@ -102,6 +102,15 @@ service cloud.firestore {
     //   - active: bool (required)
     //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
     //
+    // Collection: adminUsernames
+    // Document ID: {username} (lowercase username -> email lookup index; NO passwordHash)
+    // Fields:
+    //   - username: string (required, matches {username}, 3..64 chars, lowercase alphanumeric/._-)
+    //   - email: string (required, valid email, max 254 chars)
+    //   - adminId: string (required, 1..128 chars)
+    //   - active: bool (required)
+    //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
+    //
     // ===============================================================
     // IMPORTANT — Admin Authentication & Production Hardening Note
     // ===============================================================
@@ -178,13 +187,23 @@ service cloud.firestore {
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
-    // Check if caller has a verified email with an active adminEmails/{email} index document
-    function isAdminEmailActive() {
+    // Check if caller's auth token email matches the given lowercase email
+    // and is either verified or authenticated via Firebase Email/Password
+    function isVerifiedAdminEmailMatch(email) {
       return isAuthenticated() &&
-        'email_verified' in request.auth.token &&
-        request.auth.token.email_verified == true &&
         'email' in request.auth.token &&
         request.auth.token.email is string &&
+        request.auth.token.email.lower() == email &&
+        (('email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
+         ('firebase' in request.auth.token && request.auth.token.firebase.sign_in_provider == 'password'));
+    }
+
+    // Check if caller has a verified or password-authenticated email with an active adminEmails/{email} index document
+    function isAdminEmailActive() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        isVerifiedAdminEmailMatch(request.auth.token.email.lower()) &&
         exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())) &&
         get(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())).data.active == true;
     }
@@ -210,12 +229,7 @@ service cloud.firestore {
           (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
            perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions) ||
-          ('email_verified' in request.auth.token &&
-           request.auth.token.email_verified == true &&
-           'email' in request.auth.token &&
-           request.auth.token.email is string &&
-           exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())) &&
-           get(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())).data.active == true &&
+          (isAdminEmailActive() &&
            perm in get(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())).data.permissions)
         ));
     }
@@ -458,6 +472,22 @@ service cloud.firestore {
         isValidDateString(data.updatedAt);
     }
 
+    function isValidAdminUsernameIndex(data, username) {
+      return hasOnlyAllowedFields([
+          'username', 'email', 'adminId', 'active', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'username', 'email', 'adminId', 'active', 'updatedAt'
+        ]) &&
+        data.username is string && data.username == username &&
+        isStringInRange(data.username, 3, 64) &&
+        data.username.matches('^[a-z0-9._-]+$') &&
+        isValidEmail(data.email) &&
+        isStringInRange(data.adminId, 1, 128) &&
+        data.active is bool &&
+        isValidDateString(data.updatedAt);
+    }
+
 
     // ===============================================================
     // Collection Rules
@@ -606,16 +636,32 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 7. Admin Email Index (NO passwordHash — enables verified-email Common Admin login & RBAC)
+    // 7. Admin Email Index (NO passwordHash — enables verified or password-authenticated Common Admin login & RBAC)
     match /adminEmails/{email} {
-      allow read: if isSuperAdmin() ||
-        (isAuthenticated() &&
-         'email_verified' in request.auth.token &&
-         request.auth.token.email_verified == true &&
-         'email' in request.auth.token &&
-         request.auth.token.email is string &&
-         request.auth.token.email.lower() == email);
-      allow create, update: if isSuperAdmin() && isValidAdminEmailIndex(request.resource.data, email);
+      allow read: if isSuperAdmin() || isVerifiedAdminEmailMatch(email);
+      allow create: if isSuperAdmin() && isValidAdminEmailIndex(request.resource.data, email);
+      allow update: if (
+          isSuperAdmin() &&
+          isValidAdminEmailIndex(request.resource.data, email)
+        ) || (
+          isVerifiedAdminEmailMatch(email) &&
+          resource.data.active == true &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'photoUrl', 'updatedAt'
+          ]) &&
+          areImmutableFieldsUnchanged([
+            'email', 'adminId', 'username', 'role', 'permissions', 'active'
+          ]) &&
+          isValidAdminEmailIndex(request.resource.data, email)
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // 8. Admin Username Index (exact single-doc lookup for username->email resolution on login; NO passwordHash)
+    match /adminUsernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSuperAdmin() && isValidAdminUsernameIndex(request.resource.data, username);
       allow delete: if isSuperAdmin();
     }
 

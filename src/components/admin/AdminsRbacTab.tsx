@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { generateId } from '../../lib/crypto';
 import { toSafeErrorMessage } from '../../lib/errors';
+import { provisionAdminEmailPasswordAuth } from '../../lib/firebase';
 import { sendAdminAppointedEmail } from '../../lib/r2';
 import {
   createAdminAccount,
@@ -128,6 +129,9 @@ export function AdminsRbacTab() {
         },
         cleanPassword
       );
+
+      // Provision Firebase Email/Password auth so Admin can sign in with Username/Email + Password too!
+      await provisionAdminEmailPasswordAuth(cleanEmail, cleanPassword);
 
       const permLabels = ALL_ADMIN_PERMISSIONS.filter((p) =>
         selectedPerms.includes(p.key)

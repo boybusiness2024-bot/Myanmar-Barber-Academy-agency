@@ -1,7 +1,8 @@
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, deleteApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   browserLocalPersistence,
   setPersistence,
   type Auth,
@@ -50,6 +51,37 @@ if (isFirebaseConfigured) {
     // fallback to default persistence silently
   });
   db = getFirestore(app);
+}
+
+/**
+ * Provisions a Firebase Auth Email/Password login for a newly appointed Admin
+ * using an isolated secondary app instance so the Super Admin stays signed in.
+ * Returns true if created, false if the email already exists in Firebase Auth.
+ */
+export async function provisionAdminEmailPasswordAuth(
+  email: string,
+  password: string
+): Promise<boolean> {
+  if (!isFirebaseConfigured) return false;
+  const secondaryName = `mba_admin_provision_${Date.now()}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryName);
+  try {
+    const secondaryAuth = getAuth(secondaryApp);
+    await createUserWithEmailAndPassword(
+      secondaryAuth,
+      email.trim().toLowerCase(),
+      password
+    );
+    return true;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      return false;
+    }
+    return false;
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
 }
 
 export { app, auth, db, googleProvider };

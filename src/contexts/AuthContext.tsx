@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
   signInWithCredential,
   signInWithPopup,
@@ -19,10 +21,12 @@ import {
 import {
   findAdminByEmailOrUsername,
   getAdminByVerifiedEmail,
+  getEmailByAdminUsername,
   getSuperAdminProfile,
   getUserProfile,
   subscribeAdminEmailAccess,
   updateAdminAccount,
+  updateOwnAdminEmailProfile,
   updateSuperAdminProfile,
   upsertUserProfile,
   verifyAdminCredentials,
@@ -298,21 +302,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return session;
       }
 
-      // 2. Check appointed Admin accounts
-      let account = null;
-      try {
-        account = await verifyAdminCredentials(username, password);
-      } catch (credErr) {
-        const msg = credErr instanceof Error ? credErr.message.toLowerCase() : '';
-        if (msg.includes('permission') || msg.includes('insufficient')) {
-          throw new Error(
-            'For security, appointed Admins please tap "Sign In with Gmail (Admin & Super Admin)" below using your appointed Gmail address.'
-          );
+      // 2. Appointed Common Admin: authenticate securely via Firebase Auth Email/Password
+      if (auth) {
+        let targetEmail = cleanUser;
+        if (!targetEmail.includes('@')) {
+          const resolved = await getEmailByAdminUsername(cleanUser);
+          if (resolved) targetEmail = resolved;
         }
-        throw credErr;
+
+        if (targetEmail.includes('@')) {
+          try {
+            const cred = await signInWithEmailAndPassword(auth, targetEmail, password);
+            const verifiedEmail = (cred.user.email || targetEmail).toLowerCase();
+            const indexedAdmin = await getAdminByVerifiedEmail(verifiedEmail);
+            if (!indexedAdmin || !indexedAdmin.active) {
+              await signOut(auth).catch(() => {});
+              throw new Error('This account is not an active Admin.');
+            }
+            const session: AdminSession = {
+              id: indexedAdmin.id,
+              username: indexedAdmin.username,
+              displayName: indexedAdmin.displayName,
+              photoUrl: indexedAdmin.photoUrl || cred.user.photoURL || '',
+              email: verifiedEmail,
+              role: indexedAdmin.role,
+              permissions:
+                indexedAdmin.role === 'super_admin'
+                  ? ALL_SUPER_ADMIN_PERMISSIONS
+                  : indexedAdmin.permissions,
+            };
+            persistAdminSession(session);
+            return session;
+          } catch (fbErr) {
+            const code = (fbErr as { code?: string })?.code || '';
+            if (
+              code === 'auth/wrong-password' ||
+              code === 'auth/invalid-credential' ||
+              code === 'auth/user-not-found'
+            ) {
+              throw new Error(
+                'Invalid username/email or password. If you joined via Google, sign in with Gmail once and set your password inside My Profile & Password.'
+              );
+            }
+            throw fbErr;
+          }
+        }
       }
+
+      // Legacy fallback check (for local preview mode)
+      const account = await verifyAdminCredentials(username, password).catch(() => null);
       if (!account) {
-        throw new Error('Invalid username or password.');
+        throw new Error(
+          'Invalid username or password. If you joined via Google, sign in with Gmail once and set your password inside My Profile & Password.'
+        );
       }
 
       const session: AdminSession = {
@@ -500,20 +542,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: updated.email,
         });
       } else {
+        // 1. Update real Firebase Auth password (works whether signed in via Email/Password OR Google!)
+        if (params.newPassword?.trim() && auth?.currentUser) {
+          const newPwd = params.newPassword.trim();
+          const hasPasswordProvider = auth.currentUser.providerData.some(
+            (p) => p.providerId === 'password'
+          );
+          if (hasPasswordProvider) {
+            await updatePassword(auth.currentUser, newPwd);
+          } else if (auth.currentUser.email) {
+            const emailCred = EmailAuthProvider.credential(
+              auth.currentUser.email,
+              newPwd
+            );
+            await linkWithCredential(auth.currentUser, emailCred);
+          }
+        }
+
+        // 2. Update own displayName / photoUrl on adminEmails/{email} index (permitted by rules!)
+        if (
+          adminSession.email &&
+          (params.displayName || params.photoUrl !== undefined)
+        ) {
+          await updateOwnAdminEmailProfile(adminSession.email, {
+            ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
+            ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
+          }).catch(() => {});
+        }
+
+        // 3. Also best-effort sync to admins/{id} if caller has write access
         await updateAdminAccount(
           adminSession.id,
           {
             ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
             ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
-            ...(params.email !== undefined ? { email: params.email.trim().toLowerCase() } : {}),
           },
           params.newPassword
-        );
+        ).catch(() => {});
+
         persistAdminSession({
           ...adminSession,
           ...(params.displayName ? { displayName: params.displayName.trim() } : {}),
           ...(params.photoUrl !== undefined ? { photoUrl: params.photoUrl } : {}),
-          ...(params.email !== undefined ? { email: params.email.trim().toLowerCase() } : {}),
         });
       }
     } catch (err) {
