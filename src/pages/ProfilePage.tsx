@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Save,
   Settings,
+  ShieldCheck,
   User as UserIcon,
   X,
   XCircle,
@@ -30,11 +31,12 @@ import { uploadFileToR2 } from '../lib/r2';
 import { toSafeErrorMessage } from '../lib/errors';
 import {
   normalizeStage,
+  subscribeAdminEmailAccess,
   subscribeUserApplication,
   updateApplication,
   upsertUserProfile,
 } from '../lib/store';
-import type { ApplicationRecord } from '../types';
+import type { AdminAccount, ApplicationRecord } from '../types';
 
 function formatDateTime(iso: string) {
   try {
@@ -60,6 +62,7 @@ export function ProfilePage() {
   } = useAuth();
   const [myApp, setMyApp] = useState<ApplicationRecord | null>(null);
   const [appLoading, setAppLoading] = useState(true);
+  const [appointedAdmin, setAppointedAdmin] = useState<AdminAccount | null>(null);
 
   // Compact Profile Settings Modal (Photo, Name, Change Password, Forgot Password)
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -89,14 +92,22 @@ export function ProfilePage() {
   useEffect(() => {
     if (!user) {
       setMyApp(null);
+      setAppointedAdmin(null);
       setAppLoading(false);
       return;
     }
     setAppLoading(true);
-    return subscribeUserApplication(user.uid, (app) => {
+    const unsubApp = subscribeUserApplication(user.uid, (app) => {
       setMyApp(app);
       setAppLoading(false);
     });
+    const unsubAdmin = subscribeAdminEmailAccess(user.email, (adm) => {
+      setAppointedAdmin(adm && adm.active ? adm : null);
+    });
+    return () => {
+      unsubApp();
+      unsubAdmin();
+    };
   }, [user]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -270,6 +281,37 @@ export function ProfilePage() {
                 <span>Profile &amp; Password</span>
               </button>
             </section>
+
+            {/* Appointed Admin Notice (shown ONLY if Super Admin appointed this user) */}
+            {appointedAdmin && (
+              <section className="rounded-2xl border-2 border-black bg-neutral-50 p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black text-white">
+                      <ShieldCheck className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
+                        Admin Role Assigned
+                      </div>
+                      <h2 className="mt-0.5 text-base font-extrabold text-black">
+                        You Have Been Appointed as an Admin
+                      </h2>
+                      <p className="mt-1 text-xs text-neutral-600">
+                        Username: <strong className="text-black">@{appointedAdmin.username}</strong> • Access to the Admin Portal is active for your Gmail ({user.email}).
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    to="/admin/login"
+                    className="inline-flex shrink-0 items-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 transition-colors"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Open Admin Portal →</span>
+                  </Link>
+                </div>
+              </section>
+            )}
 
             {/* Prominent Ban Notification Card */}
             {(user.banned || myApp?.banned) && (

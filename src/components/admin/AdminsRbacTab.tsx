@@ -31,14 +31,13 @@ export function AdminsRbacTab() {
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
-  const [selectedPerms, setSelectedPerms] = useState<AdminPermission[]>([
-    'view_applications',
-    'accept_cv',
-    'manage_interviews',
-    'grade_applicants',
-  ]);
+  // Default: grant ALL Admin permissions (Super Admin unchecks only what to restrict)
+  const [selectedPerms, setSelectedPerms] = useState<AdminPermission[]>(
+    ALL_ADMIN_PERMISSIONS.map((p) => p.key)
+  );
 
   const [creating, setCreating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [resetId, setResetId] = useState<string | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [error, setError] = useState('');
@@ -47,7 +46,7 @@ export function AdminsRbacTab() {
   useEffect(() => {
     return subscribeAdmins((list) => {
       setAdmins(list);
-      // Auto-sync existing admins into adminEmails/{email} index so they can sign in immediately
+      // Auto-sync existing admins into adminEmails/{email} index so they can sign in & read all data
       if (adminSession?.role === 'super_admin') {
         list.forEach((adm) => {
           if (adm.email) {
@@ -57,6 +56,26 @@ export function AdminsRbacTab() {
       }
     });
   }, [adminSession?.role]);
+
+  const handleManualSync = async () => {
+    setSyncing(true);
+    setError('');
+    setNotice('');
+    try {
+      let syncedCount = 0;
+      for (const adm of admins) {
+        if (adm.email) {
+          await syncAdminEmailIndex(adm);
+          syncedCount += 1;
+        }
+      }
+      setNotice(`Synced access for ${syncedCount} admin account(s).`);
+    } catch (err) {
+      setError(toSafeErrorMessage(err, 'Connection error while syncing admin access.'));
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const toggleCreatePerm = (perm: AdminPermission) => {
     setSelectedPerms((prev) =>
@@ -367,9 +386,22 @@ export function AdminsRbacTab() {
 
       {/* Existing Appointed Admins */}
       <div className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
-          Appointed Admins ({admins.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+            Appointed Admins ({admins.length})
+          </h3>
+          {admins.length > 0 && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleManualSync}
+              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-black hover:border-black disabled:opacity-50 cursor-pointer"
+            >
+              {syncing && <Loader2 className="h-3 w-3 animate-spin" />}
+              <span>Sync Admin Access</span>
+            </button>
+          )}
+        </div>
 
         {admins.length === 0 ? (
           <div className="card-elevated rounded-2xl p-8 text-center text-xs text-neutral-500">

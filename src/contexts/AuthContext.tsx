@@ -21,6 +21,7 @@ import {
   getAdminByVerifiedEmail,
   getSuperAdminProfile,
   getUserProfile,
+  subscribeAdminEmailAccess,
   updateAdminAccount,
   updateSuperAdminProfile,
   upsertUserProfile,
@@ -231,6 +232,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore storage errors
     }
   };
+
+  // Real-time permission sync for Common Admins:
+  // If Super Admin grants, removes, or disables an Admin, reflect it live immediately.
+  useEffect(() => {
+    if (!adminSession || adminSession.role === 'super_admin' || !adminSession.email) {
+      return;
+    }
+    const unsub = subscribeAdminEmailAccess(adminSession.email, (latest) => {
+      if (!latest || !latest.active) {
+        clearAdminGoogleToken();
+        persistAdminSession(null);
+        return;
+      }
+      const nextPerms =
+        latest.role === 'super_admin'
+          ? ALL_SUPER_ADMIN_PERMISSIONS
+          : latest.permissions;
+      const samePerms =
+        nextPerms.length === adminSession.permissions.length &&
+        nextPerms.every((p) => adminSession.permissions.includes(p));
+      if (
+        !samePerms ||
+        latest.displayName !== adminSession.displayName ||
+        (latest.photoUrl || '') !== (adminSession.photoUrl || '')
+      ) {
+        persistAdminSession({
+          ...adminSession,
+          displayName: latest.displayName,
+          photoUrl: latest.photoUrl || adminSession.photoUrl || '',
+          permissions: nextPerms,
+        });
+      }
+    });
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminSession?.role, adminSession?.email]);
 
   const loginAdminWithCredentials = async (
     username: string,

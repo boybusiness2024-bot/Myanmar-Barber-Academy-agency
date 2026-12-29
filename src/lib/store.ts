@@ -385,7 +385,8 @@ export function subscribeUserApplication(
 }
 
 export function subscribeAllApplications(
-  callback: (apps: ApplicationRecord[]) => void
+  callback: (apps: ApplicationRecord[]) => void,
+  onError?: (err: Error) => void
 ): () => void {
   if (isFirebaseConfigured && db) {
     const q = query(collection(db, 'applications'), orderBy('submittedAt', 'desc'));
@@ -394,7 +395,10 @@ export function subscribeAllApplications(
       (snap) => {
         callback(snap.docs.map((d) => d.data() as ApplicationRecord));
       },
-      () => callback([])
+      (err) => {
+        if (onError) onError(err);
+        callback([]);
+      }
     );
   }
 
@@ -642,6 +646,52 @@ export async function syncAdminEmailIndex(admin: AdminAccount): Promise<void> {
     active: admin.active,
     updatedAt: new Date().toISOString(),
   });
+}
+
+export function subscribeAdminEmailAccess(
+  email: string,
+  callback: (admin: AdminAccount | null) => void
+): () => void {
+  const clean = email.trim().toLowerCase();
+  if (!clean || !isFirebaseConfigured || !db) {
+    return () => {};
+  }
+
+  const ref = doc(db, 'adminEmails', clean);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      const d = snap.data() as {
+        adminId: string;
+        username: string;
+        displayName: string;
+        photoUrl?: string;
+        email: string;
+        role: 'super_admin' | 'admin';
+        permissions: AdminAccount['permissions'];
+        active: boolean;
+        updatedAt?: string;
+      };
+      callback({
+        id: d.adminId,
+        username: d.username,
+        passwordHash: '',
+        displayName: d.displayName,
+        photoUrl: d.photoUrl || '',
+        email: d.email,
+        role: d.role,
+        permissions: d.permissions || [],
+        active: Boolean(d.active),
+        createdAt: d.updatedAt || new Date().toISOString(),
+        createdBy: 'Super Admin',
+      });
+    },
+    () => {}
+  );
 }
 
 export async function getAdminByVerifiedEmail(email: string): Promise<AdminAccount | null> {

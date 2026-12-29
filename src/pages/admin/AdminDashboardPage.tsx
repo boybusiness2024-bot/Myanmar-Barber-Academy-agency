@@ -39,6 +39,7 @@ export function AdminDashboardPage() {
   const navigate = useNavigate();
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
+  const [dataError, setDataError] = useState('');
   const [fields, setFields] = useState<FormField[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -79,7 +80,18 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     if (!adminSession) return;
-    const unsubApps = subscribeAllApplications(setApplications);
+    setDataError('');
+    const unsubApps = subscribeAllApplications(
+      (list) => {
+        setApplications(list);
+        setDataError('');
+      },
+      () => {
+        setDataError(
+          'Unable to load records right now. Please sign out and sign in again with your appointed Admin Gmail, or verify permissions with the Super Admin.'
+        );
+      }
+    );
     const unsubFields = subscribeFormFields(setFields);
     const unsubSettings = subscribeSiteSettings(setSettings);
     return () => {
@@ -270,6 +282,11 @@ export function AdminDashboardPage() {
               isFullHeightPane ? 'flex min-h-0 flex-1 flex-col' : ''
             }`}
           >
+            {dataError && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                {dataError}
+              </div>
+            )}
             {activeTab === 'analytics' && hasPermission('view_analytics') && (
               <AnalyticsTab applications={applications} />
             )}
