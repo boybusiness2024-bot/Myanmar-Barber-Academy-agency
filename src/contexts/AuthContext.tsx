@@ -561,14 +561,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const hasPasswordProvider = auth.currentUser.providerData.some(
             (p) => p.providerId === 'password'
           );
-          if (hasPasswordProvider) {
-            await updatePassword(auth.currentUser, newPwd);
-          } else if (auth.currentUser.email) {
-            const emailCred = EmailAuthProvider.credential(
-              auth.currentUser.email,
-              newPwd
-            );
-            await linkWithCredential(auth.currentUser, emailCred);
+          try {
+            if (hasPasswordProvider) {
+              await updatePassword(auth.currentUser, newPwd);
+            } else if (auth.currentUser.email) {
+              const emailCred = EmailAuthProvider.credential(
+                auth.currentUser.email,
+                newPwd
+              );
+              await linkWithCredential(auth.currentUser, emailCred);
+            }
+          } catch (pwdErr) {
+            const code = (pwdErr as { code?: string })?.code || '';
+            if (code === 'auth/requires-recent-login') {
+              throw new Error(
+                'For security, please sign out and sign in once, then try changing your password again.'
+              );
+            }
+            throw pwdErr;
           }
         }
 

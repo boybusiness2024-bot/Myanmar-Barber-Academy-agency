@@ -48,7 +48,7 @@ async function getGoogleAdminAccessToken(sa: ServiceAccountJson): Promise<string
   const claim = base64UrlEncodeString(
     JSON.stringify({
       iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/identitytoolkit',
+      scope: 'https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform',
       aud: 'https://oauth2.googleapis.com/token',
       exp: now + 3600,
       iat: now,
@@ -736,14 +736,50 @@ export default {
       }
 
       try {
-        const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
-        const adminToken = await getGoogleAdminAccessToken(sa);
+        let sa: ServiceAccountJson;
+        try {
+          sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
+          if (!sa.project_id || !sa.client_email || !sa.private_key) {
+            throw new Error('missing_fields');
+          }
+        } catch {
+          return withSecurityHeaders(
+            Response.json(
+              {
+                ok: false,
+                code: 'INVALID_SERVICE_ACCOUNT_JSON',
+                error:
+                  'Server password reset configuration is invalid. Please re-paste the full service account JSON key.',
+              },
+              { status: 500 }
+            )
+          );
+        }
+
+        let adminToken: string;
+        try {
+          adminToken = await getGoogleAdminAccessToken(sa);
+        } catch {
+          return withSecurityHeaders(
+            Response.json(
+              {
+                ok: false,
+                code: 'TOKEN_EXCHANGE_FAILED',
+                error:
+                  'Server could not authenticate to update the password. Please verify the service account key.',
+              },
+              { status: 502 }
+            )
+          );
+        }
+
         const isAllowed = await verifySuperAdminCaller(request, env, adminToken, sa.project_id);
         if (!isAllowed) {
           return withSecurityHeaders(
             Response.json(
               {
                 ok: false,
+                code: 'NOT_SUPER_ADMIN_GMAIL',
                 error:
                   'Please sign in with the Super Admin Gmail account to reset an admin password.',
               },
@@ -801,13 +837,16 @@ export default {
             body: JSON.stringify({
               localId,
               password: newPassword,
-              returnSecureToken: false,
             }),
           });
           if (!updateRes.ok) {
             return withSecurityHeaders(
               Response.json(
-                { ok: false, error: 'Could not update password. Please try again.' },
+                {
+                  ok: false,
+                  code: 'AUTH_UPDATE_FAILED',
+                  error: 'Could not update password. Please try again.',
+                },
                 { status: 502 }
               )
             );
@@ -831,7 +870,11 @@ export default {
         if (!createRes.ok) {
           return withSecurityHeaders(
             Response.json(
-              { ok: false, error: 'Could not set password for this admin account.' },
+              {
+                ok: false,
+                code: 'AUTH_CREATE_FAILED',
+                error: 'Could not set password for this admin account.',
+              },
               { status: 502 }
             )
           );
