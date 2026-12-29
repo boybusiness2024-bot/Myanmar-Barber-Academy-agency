@@ -211,6 +211,18 @@ async function getGoogleAdminAccessToken(sa: ServiceAccountJson): Promise<string
   return tokenData.access_token;
 }
 
+const ALLOWED_SITE_SETTINGS_FIELDS = new Set([
+  'logoUrl',
+  'brandTitle',
+  'brandSubtitle',
+  'companyName',
+  'companyAddress',
+  'companyPhone',
+  'termsTitle',
+  'termsText',
+  'updatedAt',
+]);
+
 const ALLOWED_ADMIN_APP_FIELDS = new Set([
   'applicantName',
   'phone',
@@ -1329,6 +1341,77 @@ export default {
         return withSecurityHeaders(
           Response.json(
             { ok: false, error: 'Connection error while saving application changes.' },
+            { status: 500 }
+          )
+        );
+      }
+    }
+
+    // 3e. Server-Verified Admin Site Settings Update Endpoint
+    if (url.pathname === '/api/admin/update-site-settings' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+      if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        return withSecurityHeaders(
+          Response.json({ ok: false, error: 'Server update unavailable.' }, { status: 503 })
+        );
+      }
+      try {
+        const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
+        const adminToken = await getGoogleAdminAccessToken(sa);
+        const caller = await verifyActiveAdminCaller(request, env, adminToken, sa.project_id);
+        if (!caller) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'Not authorized to update settings.' }, { status: 403 })
+          );
+        }
+
+        const body = (await request.json()) as { settings?: Record<string, unknown> };
+        const raw = body.settings || {};
+        const fields: Record<string, unknown> = {};
+        const fieldPaths: string[] = [];
+        for (const [k, v] of Object.entries(raw)) {
+          if (ALLOWED_SITE_SETTINGS_FIELDS.has(k) && v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+            fieldPaths.push(k);
+          }
+        }
+        if (fieldPaths.length === 0) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'No valid settings fields provided.' }, { status: 400 })
+          );
+        }
+
+        const maskParams = fieldPaths
+          .map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`)
+          .join('&');
+        const patchUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/(default)/documents/settings/site?${maskParams}`;
+
+        const patchRes = await fetch(patchUrl, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ fields }),
+        });
+
+        if (!patchRes.ok) {
+          return withSecurityHeaders(
+            Response.json(
+              { ok: false, error: 'Could not save site settings.' },
+              { status: 502 }
+            )
+          );
+        }
+        return withSecurityHeaders(Response.json({ ok: true }));
+      } catch {
+        return withSecurityHeaders(
+          Response.json(
+            { ok: false, error: 'Connection error while saving settings.' },
             { status: 500 }
           )
         );

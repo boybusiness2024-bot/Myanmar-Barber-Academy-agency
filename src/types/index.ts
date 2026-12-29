@@ -231,6 +231,9 @@ export interface SiteSettings {
   logoUrl: string;
   brandTitle: string;
   brandSubtitle: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyPhone?: string;
   termsTitle?: string;
   termsText?: string;
   updatedAt?: string;

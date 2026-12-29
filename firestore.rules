@@ -13,6 +13,9 @@ service cloud.firestore {
     //   - logoUrl: string (optional, empty string or http(s) / /api/file?... URL, max 2048 chars)
     //   - brandTitle: string (optional, 1..150 chars)
     //   - brandSubtitle: string (optional, 0..250 chars)
+    //   - companyName: string (optional, 0..150 chars)
+    //   - companyAddress: string (optional, 0..300 chars)
+    //   - companyPhone: string (optional, 0..80 chars)
     //   - termsTitle: string (optional, 0..200 chars)
     //   - termsText: string (optional, 0..20000 chars)
     //   - updatedAt: string (required, ISO 8601 date string, max 64 chars)
@@ -312,6 +315,7 @@ service cloud.firestore {
     function isValidSiteSettings(data) {
       return hasOnlyAllowedFields([
           'logoUrl', 'brandTitle', 'brandSubtitle',
+          'companyName', 'companyAddress', 'companyPhone',
           'termsTitle', 'termsText', 'updatedAt'
         ]) &&
         hasRequiredFields(['updatedAt']) &&
@@ -319,6 +323,9 @@ service cloud.firestore {
         (!('logoUrl' in data) || isValidOptionalUrl(data.logoUrl)) &&
         (!('brandTitle' in data) || isStringInRange(data.brandTitle, 1, 150)) &&
         (!('brandSubtitle' in data) || isStringInRange(data.brandSubtitle, 0, 250)) &&
+        (!('companyName' in data) || isStringInRange(data.companyName, 0, 150)) &&
+        (!('companyAddress' in data) || isStringInRange(data.companyAddress, 0, 300)) &&
+        (!('companyPhone' in data) || isStringInRange(data.companyPhone, 0, 80)) &&
         (!('termsTitle' in data) || isStringInRange(data.termsTitle, 0, 200)) &&
         (!('termsText' in data) || isStringInRange(data.termsText, 0, 20000));
     }

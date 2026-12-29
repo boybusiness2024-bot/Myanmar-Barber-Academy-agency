@@ -34,6 +34,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   logoUrl: '', // Blank by default until Admin uploads a custom logo
   brandTitle: 'Myanmar Barber Academy',
   brandSubtitle: 'Professional Barber Recruitment & Placement Agency',
+  companyName: 'Myanmar Barber Academy Agency',
+  companyAddress: 'Dagon Center 1, Second Floor',
+  companyPhone: '09887288853',
   termsTitle: 'Applicant Terms & Conditions',
   termsText: `Welcome to Myanmar Barber Academy Agency. Before submitting your CV application, please read the following terms and conditions carefully:
 
@@ -223,8 +226,32 @@ function stripUndefined<T>(value: T): T {
 export async function updateSiteSettings(partial: Partial<SiteSettings>): Promise<void> {
   const updated = stripUndefined({ ...partial, updatedAt: new Date().toISOString() });
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'settings', 'site'), updated, { merge: true });
-    return;
+    try {
+      await setDoc(doc(db, 'settings', 'site'), updated, { merge: true });
+      return;
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      const isPermErr =
+        code === 'permission-denied' ||
+        msg.includes('permission-denied') ||
+        msg.includes('insufficient permissions');
+
+      if (isPermErr && auth?.currentUser) {
+        const idToken = await auth.currentUser.getIdToken(true);
+        const apiBase = import.meta.env.VITE_API_BASE_URL || '';
+        const res = await fetch(`${apiBase}/api/admin/update-site-settings`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ settings: updated }),
+        });
+        if (res.ok) return;
+      }
+      throw err;
+    }
   }
   const current = readLocal<SiteSettings>(LS_KEYS.settings, DEFAULT_SITE_SETTINGS);
   writeLocal(LS_KEYS.settings, { ...current, ...updated });

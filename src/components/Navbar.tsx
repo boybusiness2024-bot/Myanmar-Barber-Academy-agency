@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bell, LogOut, User as UserIcon } from 'lucide-react';
+import { ArrowLeft, Bell, Building2, LogOut, MapPin, Phone, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { subscribeUserApplication, normalizeStage } from '../lib/store';
-import type { ApplicationRecord } from '../types';
+import {
+  DEFAULT_SITE_SETTINGS,
+  normalizeStage,
+  subscribeSiteSettings,
+  subscribeUserApplication,
+} from '../lib/store';
+import type { ApplicationRecord, SiteSettings } from '../types';
 
 interface NavbarProps {
   showBack?: boolean;
@@ -16,6 +21,11 @@ export function Navbar({ showBack = false, backTo, backLabel = 'Back' }: NavbarP
   const location = useLocation();
   const navigate = useNavigate();
   const [myApp, setMyApp] = useState<ApplicationRecord | null>(null);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+
+  useEffect(() => {
+    return subscribeSiteSettings(setSiteSettings);
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -45,8 +55,42 @@ export function Navbar({ showBack = false, backTo, backLabel = 'Back' }: NavbarP
     }
   };
 
+  const companyName = (siteSettings.companyName ?? DEFAULT_SITE_SETTINGS.companyName ?? '').trim();
+  const companyAddress = (siteSettings.companyAddress ?? DEFAULT_SITE_SETTINGS.companyAddress ?? '').trim();
+  const companyPhone = (siteSettings.companyPhone ?? DEFAULT_SITE_SETTINGS.companyPhone ?? '').trim();
+  const hasCompanyBar = Boolean(companyName || companyAddress || companyPhone);
+
   return (
     <header className="sticky top-0 z-30 w-full border-b border-neutral-200/80 bg-white/95 backdrop-blur-md">
+      {hasCompanyBar && (
+        <div className="border-b border-neutral-200/80 bg-neutral-50 px-4 py-2 text-[11px] text-neutral-700 sm:px-6 sm:text-xs">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            {companyName && (
+              <div className="inline-flex items-center gap-1.5 font-bold text-black">
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-black" />
+                <span>{companyName}</span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {companyAddress && (
+                <span className="inline-flex items-center gap-1.5 text-neutral-600">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-black" />
+                  <span>{companyAddress}</span>
+                </span>
+              )}
+              {companyPhone && (
+                <a
+                  href={`tel:${companyPhone.replace(/[^+\d]/g, '')}`}
+                  className="inline-flex items-center gap-1.5 font-semibold text-black hover:underline underline-offset-2"
+                >
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-black" />
+                  <span>Admin Contact: {companyPhone}</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
         <div className="flex items-center gap-3 min-w-0">
           {showBack && (
