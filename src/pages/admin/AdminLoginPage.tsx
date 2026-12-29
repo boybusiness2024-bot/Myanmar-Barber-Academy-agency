@@ -8,14 +8,12 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { SUPER_ADMIN_EMAIL } from '../../lib/firebase';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth, SUPER_ADMIN_EMAIL } from '../../lib/firebase';
 import {
-  findAdminByEmailOrUsername,
+  getEmailByAdminUsername,
   getSuperAdminProfile,
-  updateAdminAccount,
-  updateSuperAdminProfile,
 } from '../../lib/store';
-import { sendPasswordResetCodeEmail } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 
 export function AdminLoginPage() {
@@ -34,17 +32,9 @@ export function AdminLoginPage() {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Forgot Password modal state (works for both Admin & Super Admin)
+  // Forgot Password state (works for both Admin & Super Admin)
   const [forgotMode, setForgotMode] = useState(false);
   const [resetIdentifier, setResetIdentifier] = useState('');
-  const [generatedCode, setGeneratedCode] = useState('');
-  const [resetTarget, setResetTarget] = useState<{
-    isSuperAdmin: boolean;
-    adminId?: string;
-    email: string;
-  } | null>(null);
-  const [enteredCode, setEnteredCode] = useState('');
-  const [newResetPassword, setNewResetPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
 
   // If already signed in as Admin/Super Admin, go straight to the dashboard on refresh/revisit
@@ -83,94 +73,58 @@ export function AdminLoginPage() {
     }
   };
 
-  const handleRequestResetCode = async (e: React.FormEvent) => {
+  const handleRequestResetLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
     const clean = resetIdentifier.trim().toLowerCase();
     if (!clean) return;
 
+    if (!auth) {
+      setError('Connection error. Please try again later.');
+      return;
+    }
+
     setResetLoading(true);
     try {
       let targetEmail = '';
-      let targetName = 'Admin';
-      let isSuperAdmin = false;
-      let adminId: string | undefined;
 
-      const superProf = await getSuperAdminProfile();
-      if (
-        clean === SUPER_ADMIN_EMAIL ||
-        clean === superProf.email.toLowerCase() ||
-        clean === 'superadmin'
-      ) {
-        isSuperAdmin = true;
-        targetEmail = superProf.email;
-        targetName = superProf.displayName || 'Super Admin';
+      if (clean === 'superadmin') {
+        const superProf = await getSuperAdminProfile().catch(() => null);
+        targetEmail = (superProf?.email || SUPER_ADMIN_EMAIL).toLowerCase();
+      } else if (clean.includes('@')) {
+        targetEmail = clean;
       } else {
-        const found = await findAdminByEmailOrUsername(clean);
-        if (!found) {
-          setError('No admin account found matching that username or email.');
+        const resolved = await getEmailByAdminUsername(clean);
+        if (!resolved) {
+          setError(
+            'No admin account found for that username. Please enter your connected Gmail address instead.'
+          );
           return;
         }
-        if (!found.email) {
-          setError('This admin account has no email linked. Please contact the Super Admin.');
-          return;
-        }
-        adminId = found.id;
-        targetEmail = found.email;
-        targetName = found.displayName;
+        targetEmail = resolved;
       }
 
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      const emailRes = await sendPasswordResetCodeEmail({
-        toEmail: targetEmail,
-        applicantName: targetName,
-        resetCode: code,
-      });
-
-      if (!emailRes.sent) {
-        setError('Connection error while sending reset code. Please try again.');
-        return;
-      }
-
-      setGeneratedCode(code);
-      setResetTarget({ isSuperAdmin, adminId, email: targetEmail });
-      setSuccessMsg(`A 6-digit verification code has been sent to ${targetEmail}.`);
-    } catch (err) {
-      setError(toSafeErrorMessage(err, 'Connection error. Please try again.'));
-    } finally {
-      setResetLoading(false);
-    }
-  };
-
-  const handleConfirmResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (!resetTarget) return;
-    if (enteredCode.trim() !== generatedCode) {
-      setError('Invalid verification code. Please check your email.');
-      return;
-    }
-    if (newResetPassword.trim().length < 6) {
-      setError('New password must be at least 6 characters.');
-      return;
-    }
-
-    setResetLoading(true);
-    try {
-      if (resetTarget.isSuperAdmin) {
-        await updateSuperAdminProfile({}, newResetPassword.trim());
-      } else if (resetTarget.adminId) {
-        await updateAdminAccount(resetTarget.adminId, {}, newResetPassword.trim());
-      }
+      await sendPasswordResetEmail(auth, targetEmail);
       setForgotMode(false);
-      setResetTarget(null);
-      setGeneratedCode('');
-      setEnteredCode('');
-      setNewResetPassword('');
-      setSuccessMsg('Password has been reset successfully. You can now sign in.');
+      setResetIdentifier('');
+      setSuccessMsg(
+        `A password reset link has been sent to ${targetEmail}. Please check your Gmail inbox (and Spam folder), set your new password, then sign in here.`
+      );
     } catch (err) {
-      setError(toSafeErrorMessage(err, 'Connection error while resetting password.'));
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/invalid-email') {
+        setError('Please enter a valid email address.');
+      } else if (code === 'auth/too-many-requests') {
+        setError('Too many requests. Please wait a minute and try again.');
+      } else {
+        setError(
+          toSafeErrorMessage(
+            err,
+            'Could not send password reset email. Please check your email or sign in with Gmail.'
+          )
+        );
+      }
     } finally {
       setResetLoading(false);
     }
@@ -292,10 +246,10 @@ export function AdminLoginPage() {
                 <span>Sign In with Gmail (Admin &amp; Super Admin)</span>
               </button>
             </>
-          ) : !resetTarget ? (
-            <form onSubmit={handleRequestResetCode} className="mt-6 space-y-4">
+          ) : (
+            <form onSubmit={handleRequestResetLink} className="mt-6 space-y-4">
               <p className="text-xs leading-relaxed text-neutral-600">
-                Enter your Admin username or email address. We will send a 6-digit verification code to reset your password.
+                Enter your Admin username or connected Gmail address. We will send a secure password reset link directly to your Gmail inbox.
               </p>
               <input
                 type="text"
@@ -322,56 +276,7 @@ export function AdminLoginPage() {
                   className="inline-flex items-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
                 >
                   {resetLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Send Code</span>
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleConfirmResetPassword} className="mt-6 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-neutral-700">
-                  6-Digit Verification Code
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={enteredCode}
-                  onChange={(e) => setEnteredCode(e.target.value)}
-                  placeholder="123456"
-                  className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm tracking-widest text-black focus:border-black focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-neutral-700">
-                  New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={newResetPassword}
-                  onChange={(e) => setNewResetPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="mt-1 w-full rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm text-black focus:border-black focus:outline-none"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetTarget(null);
-                    setForgotMode(false);
-                  }}
-                  className="text-xs font-semibold text-neutral-500 hover:text-black cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetLoading}
-                  className="inline-flex items-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
-                >
-                  {resetLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Save New Password</span>
+                  <span>Send Reset Link</span>
                 </button>
               </div>
             </form>
