@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -27,6 +28,7 @@ import {
 import { hashPassword } from '../lib/crypto';
 import { toSafeErrorMessage } from '../lib/errors';
 import { clearAdminGoogleToken, saveAdminGoogleToken } from '../lib/r2';
+import { requestDirectGoogleAccessToken } from '../lib/googleDirectAuth';
 import type { AdminPermission, AdminSession, UserProfile } from '../types';
 
 export const ALL_SUPER_ADMIN_PERMISSIONS: AdminPermission[] = [
@@ -128,8 +130,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithGoogle = async (): Promise<UserProfile> => {
     if (!auth) throw new Error('Connection error. Please try again later.');
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const profile = await syncFirebaseUser(cred.user);
+      let fbUser: User;
+      try {
+        const accessToken = await requestDirectGoogleAccessToken({
+          scopes: ['openid', 'email', 'profile'],
+          prompt: 'select_account',
+        });
+        const credential = GoogleAuthProvider.credential(null, accessToken);
+        const cred = await signInWithCredential(auth, credential);
+        fbUser = cred.user;
+      } catch (gisErr) {
+        if (gisErr instanceof Error && gisErr.message === 'GIS_UNAVAILABLE') {
+          const cred = await signInWithPopup(auth, googleProvider);
+          fbUser = cred.user;
+        } else {
+          throw gisErr;
+        }
+      }
+
+      const profile = await syncFirebaseUser(fbUser);
       // Clear any previous admin session when signing in as an applicant user
       persistAdminSession(null);
       clearAdminGoogleToken();
@@ -269,16 +288,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginSuperAdminWithGoogle = async (): Promise<AdminSession> => {
     if (!auth) throw new Error('Connection error. Please try again.');
     try {
-      const adminProvider = new GoogleAuthProvider();
-      adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
-      adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
-      adminProvider.setCustomParameters({ prompt: 'select_account' });
+      let fbUser: User;
+      let accessToken: string | undefined;
 
-      const cred = await signInWithPopup(auth, adminProvider);
-      const email = (cred.user.email || '').toLowerCase();
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      if (oauthCred?.accessToken && email) {
-        saveAdminGoogleToken(oauthCred.accessToken, email);
+      try {
+        accessToken = await requestDirectGoogleAccessToken({
+          scopes: [
+            'openid',
+            'email',
+            'profile',
+            'https://www.googleapis.com/auth/gmail.send',
+            'https://www.googleapis.com/auth/drive.file',
+          ],
+          prompt: 'select_account',
+        });
+        const credential = GoogleAuthProvider.credential(null, accessToken);
+        const cred = await signInWithCredential(auth, credential);
+        fbUser = cred.user;
+      } catch (gisErr) {
+        if (gisErr instanceof Error && gisErr.message === 'GIS_UNAVAILABLE') {
+          const adminProvider = new GoogleAuthProvider();
+          adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+          adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
+          adminProvider.setCustomParameters({ prompt: 'select_account' });
+          const cred = await signInWithPopup(auth, adminProvider);
+          fbUser = cred.user;
+          accessToken = GoogleAuthProvider.credentialFromResult(cred)?.accessToken;
+        } else {
+          throw gisErr;
+        }
+      }
+
+      const email = (fbUser.email || '').toLowerCase();
+      if (accessToken && email) {
+        saveAdminGoogleToken(accessToken, email);
       }
 
       const superProfile = await getSuperAdminProfile();
@@ -291,8 +334,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const session: AdminSession = {
           id: 'super_admin_primary',
           username: email,
-          displayName: superProfile.displayName || cred.user.displayName || 'Super Admin',
-          photoUrl: superProfile.photoUrl || cred.user.photoURL || '',
+          displayName: superProfile.displayName || fbUser.displayName || 'Super Admin',
+          photoUrl: superProfile.photoUrl || fbUser.photoURL || '',
           email,
           role: 'super_admin',
           permissions: ALL_SUPER_ADMIN_PERMISSIONS,
@@ -308,7 +351,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: matchedAdmin.id,
           username: matchedAdmin.username,
           displayName: matchedAdmin.displayName,
-          photoUrl: matchedAdmin.photoUrl || cred.user.photoURL || '',
+          photoUrl: matchedAdmin.photoUrl || fbUser.photoURL || '',
           email,
           role: matchedAdmin.role,
           permissions:
@@ -331,18 +374,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Connection error. Please try again.');
     }
     try {
-      const adminProvider = new GoogleAuthProvider();
-      adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
-      adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
-      adminProvider.setCustomParameters({ prompt: 'consent' });
+      let fbUser: User;
+      let accessToken: string | undefined;
 
-      const cred = await signInWithPopup(auth, adminProvider);
-      const email = (cred.user.email || '').toLowerCase();
+      try {
+        accessToken = await requestDirectGoogleAccessToken({
+          scopes: [
+            'openid',
+            'email',
+            'profile',
+            'https://www.googleapis.com/auth/gmail.send',
+            'https://www.googleapis.com/auth/drive.file',
+          ],
+          prompt: 'consent',
+        });
+        const credential = GoogleAuthProvider.credential(null, accessToken);
+        const cred = await signInWithCredential(auth, credential);
+        fbUser = cred.user;
+      } catch (gisErr) {
+        if (gisErr instanceof Error && gisErr.message === 'GIS_UNAVAILABLE') {
+          const adminProvider = new GoogleAuthProvider();
+          adminProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+          adminProvider.addScope('https://www.googleapis.com/auth/drive.file');
+          adminProvider.setCustomParameters({ prompt: 'consent' });
+          const cred = await signInWithPopup(auth, adminProvider);
+          fbUser = cred.user;
+          accessToken = GoogleAuthProvider.credentialFromResult(cred)?.accessToken;
+        } else {
+          throw gisErr;
+        }
+      }
+
+      const email = (fbUser.email || '').toLowerCase();
       if (!email) throw new Error('Could not read Gmail address.');
 
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      if (oauthCred?.accessToken) {
-        saveAdminGoogleToken(oauthCred.accessToken, email);
+      if (accessToken) {
+        saveAdminGoogleToken(accessToken, email);
       }
 
       if (adminSession.role === 'super_admin') {

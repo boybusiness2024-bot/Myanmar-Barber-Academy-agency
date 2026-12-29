@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
+import { requestDirectGoogleAccessToken } from '../../lib/googleDirectAuth';
 import { normalizeStage } from '../../lib/store';
 import { toSafeErrorMessage } from '../../lib/errors';
 import type { ApplicationRecord } from '../../types';
@@ -312,13 +313,23 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       const cached = getCachedGoogleToken();
       if (cached) return cached;
     }
-    if (!auth) throw new Error('Connection error. Please try again.');
-
-    const provider = new GoogleAuthProvider();
-    provider.addScope('https://www.googleapis.com/auth/drive.file');
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const accessToken = credential?.accessToken;
+    let accessToken: string | undefined;
+    try {
+      accessToken = await requestDirectGoogleAccessToken({
+        scopes: ['https://www.googleapis.com/auth/drive.file'],
+        prompt: forceRefresh ? 'consent' : 'select_account',
+      });
+    } catch (gisErr) {
+      if (gisErr instanceof Error && gisErr.message === 'GIS_UNAVAILABLE') {
+        if (!auth) throw new Error('Connection error. Please try again.');
+        const provider = new GoogleAuthProvider();
+        provider.addScope('https://www.googleapis.com/auth/drive.file');
+        const result = await signInWithPopup(auth, provider);
+        accessToken = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
+      } else {
+        throw gisErr;
+      }
+    }
 
     if (!accessToken) {
       throw new Error('Could not authorize Google access. Please try again.');
