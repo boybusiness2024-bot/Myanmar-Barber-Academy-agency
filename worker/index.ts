@@ -323,6 +323,7 @@ export default {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               secret: env.GMAIL_WEBHOOK_SECRET || '',
+              senderName: 'Myanmar Barber Academy Agency',
               to: toEmail,
               subject,
               html,
@@ -359,7 +360,7 @@ export default {
         }
 
         const fromAddress =
-          env.EMAIL_FROM || 'Myanmar Barber Academy <onboarding@resend.dev>';
+          env.EMAIL_FROM || 'Myanmar Barber Academy Agency <onboarding@resend.dev>';
 
         const res = await fetch('https://api.resend.com/emails', {
           method: 'POST',
