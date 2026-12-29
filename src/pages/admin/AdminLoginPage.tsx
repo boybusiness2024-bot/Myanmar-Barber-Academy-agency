@@ -14,6 +14,7 @@ import {
   getEmailByAdminUsername,
   getSuperAdminProfile,
 } from '../../lib/store';
+import { requestCustomPasswordResetLink } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 
 export function AdminLoginPage() {
@@ -105,7 +106,18 @@ export function AdminLoginPage() {
         targetEmail = resolved;
       }
 
-      await sendPasswordResetEmail(auth, targetEmail);
+      const customRes = await requestCustomPasswordResetLink(targetEmail);
+      if (!customRes.ok) {
+        if (customRes.fallback) {
+          await sendPasswordResetEmail(auth, targetEmail);
+        } else {
+          setError(
+            customRes.error ||
+              'Could not send password reset email. Please check your email or sign in with Gmail.'
+          );
+          return;
+        }
+      }
       setForgotMode(false);
       setResetIdentifier('');
       setSuccessMsg(

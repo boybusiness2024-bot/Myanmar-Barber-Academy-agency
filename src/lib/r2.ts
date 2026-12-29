@@ -331,6 +331,30 @@ export async function resetAdminPasswordOnServer(params: {
   }
 }
 
+export async function requestCustomPasswordResetLink(
+  email: string
+): Promise<{ ok: boolean; fallback?: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/send-reset-link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      fallback?: boolean;
+      error?: string;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok),
+      fallback: Boolean(data.fallback),
+      error: data.error,
+    };
+  } catch {
+    return { ok: false, fallback: true };
+  }
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

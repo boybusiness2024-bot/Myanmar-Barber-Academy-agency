@@ -890,6 +890,135 @@ export default {
       }
     }
 
+    // 3c. Branded Password Reset Link Endpoint (sends custom /reset-password?code=... link with zero apiKey exposure)
+    if (url.pathname === '/api/auth/send-reset-link' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+
+      if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        return withSecurityHeaders(
+          Response.json({ ok: false, fallback: true }, { status: 503 })
+        );
+      }
+
+      try {
+        const body = (await request.json()) as { email?: string };
+        const targetEmail = (body.email || '').trim().toLowerCase();
+        if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'Please enter a valid email address.' }, { status: 400 })
+          );
+        }
+
+        const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
+        const adminToken = await getGoogleAdminAccessToken(sa);
+        const base = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}`;
+
+        // Request an oobLink from Identity Toolkit Admin API without sending default firebaseapp.com email
+        const oobRes = await fetch(`${base}/accounts:sendOobCode`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            requestType: 'PASSWORD_RESET',
+            email: targetEmail,
+            returnOobLink: true,
+          }),
+        });
+
+        const oobData = (await oobRes.json().catch(() => ({}))) as {
+          oobLink?: string;
+        };
+
+        if (!oobRes.ok || !oobData.oobLink) {
+          // Do not reveal whether the email exists — return clean fallback signal
+          return withSecurityHeaders(
+            Response.json({ ok: false, fallback: true }, { status: 200 })
+          );
+        }
+
+        const parsedOob = new URL(oobData.oobLink);
+        const oobCode = parsedOob.searchParams.get('oobCode');
+        if (!oobCode) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, fallback: true }, { status: 200 })
+          );
+        }
+
+        const customResetUrl = `${url.origin}/reset-password?code=${encodeURIComponent(oobCode)}`;
+        const subject = 'Reset Your Password | Myanmar Barber Academy Agency';
+        const html = `
+          <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 560px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+            <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+            <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Reset Your Password</h2>
+            <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 20px 0;">
+              We received a request to reset the password for <strong>${escapeHtml(targetEmail)}</strong>. Click the button below to choose a new password on our secure portal:
+            </p>
+            <a href="${customResetUrl}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 12px 26px; border-radius: 9999px;">
+              Reset Password →
+            </a>
+            <p style="font-size: 12px; color: #737373; margin: 20px 0 0 0; line-height: 1.6;">
+              This link expires in 1 hour. If you requested more than one reset email, only the newest email will work. If you did not request this, you can safely ignore this email.
+            </p>
+          </div>
+        `;
+
+        // Send via configured server email provider
+        if (env.GMAIL_WEBHOOK_URL) {
+          const gasRes = await fetch(env.GMAIL_WEBHOOK_URL, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              secret: env.GMAIL_WEBHOOK_SECRET || '',
+              senderName: 'Myanmar Barber Academy Agency',
+              to: targetEmail,
+              subject,
+              html,
+            }),
+          });
+          if (gasRes.ok) {
+            return withSecurityHeaders(Response.json({ ok: true }));
+          }
+        }
+
+        if (env.RESEND_API_KEY) {
+          const fromAddress =
+            env.EMAIL_FROM || 'Myanmar Barber Academy Agency <onboarding@resend.dev>';
+          const resendRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${env.RESEND_API_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: fromAddress,
+              to: [targetEmail],
+              subject,
+              html,
+            }),
+          });
+          if (resendRes.ok) {
+            return withSecurityHeaders(Response.json({ ok: true }));
+          }
+        }
+
+        // If no server email provider succeeded, tell client to fall back
+        return withSecurityHeaders(
+          Response.json({ ok: false, fallback: true }, { status: 200 })
+        );
+      } catch {
+        return withSecurityHeaders(
+          Response.json({ ok: false, fallback: true }, { status: 200 })
+        );
+      }
+    }
+
     // 4. Serve Static SPA Assets with Security Headers
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status === 404 && request.method === 'GET') {
