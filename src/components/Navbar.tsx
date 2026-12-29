@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, LogOut, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { subscribeUserApplication } from '../lib/store';
+import { subscribeUserApplication, normalizeStage } from '../lib/store';
 import type { ApplicationRecord } from '../types';
 
 interface NavbarProps {
@@ -25,7 +25,15 @@ export function Navbar({ showBack = false, backTo, backLabel = 'Back' }: NavbarP
     return subscribeUserApplication(user.uid, setMyApp);
   }, [user]);
 
-  const hasInterviewNotif = Boolean(myApp?.interview);
+  const stage = myApp ? normalizeStage(myApp.status) : null;
+  const notifLabel =
+    myApp?.banned || user?.banned
+      ? 'Suspended'
+      : stage === 'recalled'
+      ? 'Recalled'
+      : stage === 'interview' && myApp?.interview
+      ? 'Interview'
+      : null;
 
   const handleBack = () => {
     if (backTo) {
@@ -83,13 +91,15 @@ export function Navbar({ showBack = false, backTo, backLabel = 'Back' }: NavbarP
                   {user.displayName}
                 </span>
                 <span className="sm:hidden">Profile</span>
-                {hasInterviewNotif && (
+                {notifLabel && (
                   <span
-                    title="Interview Scheduled"
-                    className="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                    title={notifLabel}
+                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white ${
+                      notifLabel === 'Recalled' ? 'bg-violet-700' : 'bg-red-600'
+                    }`}
                   >
                     <Bell className="h-2.5 w-2.5" />
-                    <span className="hidden sm:inline">Interview</span>
+                    <span className="hidden sm:inline">{notifLabel}</span>
                   </span>
                 )}
               </Link>

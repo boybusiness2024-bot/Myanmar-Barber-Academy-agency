@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  Ban,
   Bell,
   Briefcase,
   CheckCircle2,
   FileText,
+  RotateCcw,
   Scissors,
   ShieldCheck,
   UserCheck,
@@ -43,8 +45,48 @@ export function LandingPage() {
     <div className="flex min-h-screen flex-col bg-white text-black">
       <Navbar />
 
-      {/* Private Interview Notification Banner (visible ONLY to the signed-in user) */}
-      {user && myApp?.interview && (
+      {/* Private Notification Banners (visible ONLY to the signed-in user) */}
+      {user && (user.banned || myApp?.banned) ? (
+        <div className="border-b border-red-300 bg-red-50 px-4 py-3 animate-fade-in">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-red-900">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red-600 text-white">
+                <Ban className="h-3.5 w-3.5" />
+              </span>
+              <span>
+                <strong>Account Suspended:</strong>{' '}
+                {myApp?.banReason || user.banReason || 'Your account has been restricted by administration.'}
+              </span>
+            </div>
+            <Link
+              to="/profile"
+              className="text-xs font-bold text-red-900 underline underline-offset-4 hover:opacity-70"
+            >
+              View Notice →
+            </Link>
+          </div>
+        </div>
+      ) : user && stage === 'recalled' ? (
+        <div className="border-b border-violet-300 bg-violet-50 px-4 py-3 animate-fade-in">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-violet-950">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-700 text-white">
+                <RotateCcw className="h-3.5 w-3.5" />
+              </span>
+              <span>
+                <strong>Placement Recalled:</strong>{' '}
+                {myApp?.lastRecallReason || 'Returned to Stage 1 for new placement.'}
+              </span>
+            </div>
+            <Link
+              to="/profile"
+              className="text-xs font-bold text-violet-900 underline underline-offset-4 hover:opacity-70"
+            >
+              View Details →
+            </Link>
+          </div>
+        </div>
+      ) : user && stage === 'interview' && myApp?.interview ? (
         <div className="border-b border-black bg-neutral-50 px-4 py-3 animate-fade-in">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-black">
@@ -65,7 +107,7 @@ export function LandingPage() {
             </Link>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Main Centered Hero */}
       <main className="flex flex-1 flex-col items-center justify-center px-5 py-14 text-center sm:px-6 sm:py-20">

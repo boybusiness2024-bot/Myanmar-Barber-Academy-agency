@@ -429,14 +429,26 @@ export function ApplyPage() {
           </div>
         ) : user.banned || existingApp?.banned ? (
           /* Banned User Notice */
-          <div className="card-elevated mx-auto max-w-md rounded-2xl p-8 text-center animate-fade-in">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <div className="card-elevated mx-auto max-w-md rounded-2xl border-red-200 p-8 text-center animate-fade-in">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-700">
               <Ban className="h-6 w-6" />
             </div>
-            <h1 className="mt-5 text-xl font-bold text-black">Account Restricted</h1>
+            <h1 className="mt-5 text-xl font-bold text-red-900">Account Suspended</h1>
             <p className="mt-2 text-sm text-neutral-600">
-              Your account is currently suspended from applying. Please contact the Myanmar Barber Academy administration for assistance.
+              Your account has been suspended by administration.
             </p>
+            {(existingApp?.banReason || user.banReason) && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-xs text-red-900">
+                <strong>Suspension Reason:</strong>{' '}
+                {existingApp?.banReason || user.banReason}
+              </div>
+            )}
+            <Link
+              to="/profile"
+              className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-black px-6 py-3 text-xs font-semibold text-white hover:bg-neutral-800"
+            >
+              View My Profile Notice
+            </Link>
           </div>
         ) : submittedSuccess ? (
           /* Submission Confirmation */

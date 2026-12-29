@@ -243,6 +243,23 @@ export async function sendRecalledEmail(params: {
   return dispatchStageEmail({ type: 'recalled', ...params });
 }
 
+export async function sendBannedEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  adminEmail?: string;
+  remark: string;
+}): Promise<SendEmailResult> {
+  return dispatchStageEmail({ type: 'banned', ...params });
+}
+
+export async function sendUnbannedEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  adminEmail?: string;
+}): Promise<SendEmailResult> {
+  return dispatchStageEmail({ type: 'unbanned', ...params });
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

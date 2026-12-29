@@ -27,11 +27,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  sendBannedEmail,
   sendCvAcceptedEmail,
   sendHiredEmail,
   sendInterviewEmail,
   sendInterviewFailedEmail,
   sendRecalledEmail,
+  sendUnbannedEmail,
 } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 import {
@@ -97,6 +99,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const [recalling, setRecalling] = useState(false);
   const [recallReason, setRecallReason] = useState('');
   const [banning, setBanning] = useState(false);
+  const [showBanBox, setShowBanBox] = useState(false);
+  const [banReasonInput, setBanReasonInput] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -166,6 +170,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     setActionError('');
     setEditMode(false);
     setConfirmDelete(false);
+    setShowBanBox(false);
+    setBanReasonInput(app.banReason || '');
 
     setEditName(app.applicantName);
     setEditPhone(app.phone);
@@ -425,23 +431,57 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
-  const handleToggleBan = async () => {
+  const handleConfirmBan = async () => {
+    if (!liveSelected) return;
+    const reasonText = banReasonInput.trim();
+    if (!reasonText) {
+      setActionError('Please enter a Ban Reason before banning this user.');
+      return;
+    }
+    setBanning(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      await toggleBanApplicant(liveSelected.uid, true, reasonText);
+      const emailRes = await sendBannedEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
+        remark: reasonText,
+      });
+      setShowBanBox(false);
+      setActionNotice(
+        emailRes.sent
+          ? `User banned. In-app notification and email with reason sent to ${liveSelected.email}.`
+          : `User banned and notified in their web profile. (${emailRes.message})`
+      );
+    } catch (err) {
+      setActionError(toSafeErrorMessage(err, 'Connection error while banning user.'));
+    } finally {
+      setBanning(false);
+    }
+  };
+
+  const handleUnbanUser = async () => {
     if (!liveSelected) return;
     setBanning(true);
     setActionNotice('');
     setActionError('');
     try {
-      const nextBanned = !liveSelected.banned;
-      await toggleBanApplicant(
-        liveSelected.uid,
-        nextBanned,
-        nextBanned ? 'Suspended by administration' : ''
-      );
+      await toggleBanApplicant(liveSelected.uid, false, '');
+      const emailRes = await sendUnbannedEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
+      });
+      setBanReasonInput('');
       setActionNotice(
-        nextBanned ? 'User has been banned.' : 'User ban has been lifted.'
+        emailRes.sent
+          ? `User ban lifted and confirmation email sent to ${liveSelected.email}.`
+          : 'User ban has been lifted.'
       );
     } catch (err) {
-      setActionError(toSafeErrorMessage(err, 'Connection error while updating user status.'));
+      setActionError(toSafeErrorMessage(err, 'Connection error while unbanning user.'));
     } finally {
       setBanning(false);
     }
@@ -466,6 +506,29 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     if (key === 'UNASSIGNED') return applications.filter((a) => !a.grade).length;
     return applications.filter((a) => a.grade === key).length;
   };
+
+  const countByStage = (key: StageFilter) => {
+    if (key === 'ALL') return applications.length;
+    if (key === 'banned') return applications.filter((a) => Boolean(a.banned)).length;
+    if (key === 'cv_accepted') {
+      return applications.filter((a) => {
+        const st = normalizeStage(a.status);
+        return st === 'cv_accepted' || st === 'interview_failed' || st === 'recalled';
+      }).length;
+    }
+    return applications.filter((a) => normalizeStage(a.status) === key).length;
+  };
+
+  const STAGE_PILLS: { key: StageFilter; label: string }[] = [
+    { key: 'ALL', label: 'All' },
+    { key: 'pending', label: 'Pending' },
+    { key: 'cv_accepted', label: 'Stage 1: Active' },
+    { key: 'interview', label: 'Stage 2: Interview' },
+    { key: 'interview_failed', label: 'Not Passed' },
+    { key: 'recalled', label: 'Recalled' },
+    { key: 'hired', label: 'Stage 3: Hired' },
+    { key: 'banned', label: 'Banned' },
+  ];
 
   const stageBadge = (app: ApplicationRecord) => {
     if (app.banned) {
@@ -529,62 +592,93 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         </p>
       </div>
 
-      {/* Grade A / B / C Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {GRADE_TABS.map((tab) => {
-          const active = gradeFilter === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setGradeFilter(tab.key)}
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-                active
-                  ? 'border-black bg-black text-white shadow-xs'
-                  : 'border-neutral-300 bg-white text-black hover:border-black'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                  active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-700'
-                }`}
-              >
-                {countByGrade(tab.key)}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Search & Stage Filter */}
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1">
+      {/* Organized Quick Filter Bar: Stage & Status Pills + Grade Tabs + Search */}
+      <div className="card-elevated space-y-3.5 rounded-2xl p-4">
+        {/* Search Input */}
+        <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, phone number, or email..."
+            placeholder="Search applicants by name, phone number, or Gmail..."
             className="w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-10 pr-4 text-sm text-black focus:border-black focus:outline-none"
           />
         </div>
-        <div className="relative flex items-center">
-          <Filter className="pointer-events-none absolute left-3.5 h-3.5 w-3.5 text-neutral-500" />
-          <select
-            value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value as StageFilter)}
-            className="w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-9 pr-8 text-sm font-medium text-black focus:border-black focus:outline-none sm:w-auto"
-          >
-            <option value="ALL">All Stages</option>
-            <option value="pending">Pending Review</option>
-            <option value="cv_accepted">Stage 1: CV Accepted (Active Pool)</option>
-            <option value="interview">Stage 2: Interview Scheduled</option>
-            <option value="interview_failed">Interview Not Passed</option>
-            <option value="recalled">Recalled (Returned to Stage 1)</option>
-            <option value="hired">Stage 3: Hired / Placed</option>
-            <option value="banned">Banned Users</option>
-          </select>
+
+        {/* Status / Stage Quick Filter Pills (includes Recalled & Banned directly!) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+            <Filter className="h-3 w-3" />
+            <span>Status &amp; Stage Filter</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {STAGE_PILLS.map((pill) => {
+              const active = stageFilter === pill.key;
+              const cnt = countByStage(pill.key);
+              const isBannedPill = pill.key === 'banned';
+              const isRecallPill = pill.key === 'recalled';
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setStageFilter(pill.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    active
+                      ? isBannedPill
+                        ? 'border-red-600 bg-red-600 text-white'
+                        : isRecallPill
+                        ? 'border-violet-700 bg-violet-700 text-white'
+                        : 'border-black bg-black text-white'
+                      : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-black hover:text-black'
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-neutral-600'
+                    }`}
+                  >
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Skill Grade Filter Tabs */}
+        <div className="space-y-1.5 border-t border-neutral-100 pt-3">
+          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+            <Award className="h-3 w-3" />
+            <span>Skill Tier (Grade A / B / C)</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {GRADE_TABS.map((tab) => {
+              const active = gradeFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setGradeFilter(tab.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    active
+                      ? 'border-black bg-black text-white shadow-xs'
+                      : 'border-neutral-200 bg-white text-black hover:border-black'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      active ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-700'
+                    }`}
+                  >
+                    {countByGrade(tab.key)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -1420,62 +1514,122 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
               </div>
             )}
 
-            {/* User Moderation Controls: Ban & Delete */}
+            {/* User Moderation Controls: Mandatory-Reason Ban & Delete */}
             {(hasPermission('ban_users') || hasPermission('delete_users')) && (
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5">
-                {hasPermission('ban_users') && (
-                  <button
-                    type="button"
-                    disabled={banning}
-                    onClick={handleToggleBan}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                      liveSelected.banned
-                        ? 'border-black bg-black text-white'
-                        : 'border-amber-600 bg-white text-amber-700 hover:bg-amber-50'
-                    }`}
-                  >
-                    {banning ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Ban className="h-3.5 w-3.5" />
-                    )}
-                    <span>{liveSelected.banned ? 'Unban User' : 'Ban User'}</span>
-                  </button>
-                )}
-
-                {hasPermission('delete_users') &&
-                  (!confirmDelete ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(true)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Delete Applicant</span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-red-600">
-                        Confirm permanent delete?
+              <div className="mt-6 space-y-3 border-t border-neutral-200 pt-5">
+                {showBanBox && hasPermission('ban_users') && !liveSelected.banned && (
+                  <div className="rounded-2xl border border-red-300 bg-red-50/70 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-red-900">
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>Ban User — Reason Required</span>
                       </span>
                       <button
                         type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
+                        onClick={() => setShowBanBox(false)}
+                        className="text-xs font-semibold text-neutral-500 hover:text-black cursor-pointer"
                       >
                         Cancel
                       </button>
+                    </div>
+                    <p className="text-[11px] text-red-800">
+                      This reason will be displayed immediately in the applicant&apos;s web profile notification and sent to their Gmail.
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={banReasonInput}
+                        onChange={(e) => setBanReasonInput(e.target.value)}
+                        placeholder="Enter exact reason for banning this user (required)..."
+                        className="flex-1 rounded-xl border border-red-300 bg-white px-3.5 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
                       <button
                         type="button"
-                        disabled={deleting}
-                        onClick={handleDelete}
-                        className="inline-flex items-center gap-1 rounded-full bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                        disabled={banning}
+                        onClick={handleConfirmBan}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-red-600 px-5 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
                       >
-                        {deleting && <Loader2 className="h-3 w-3 animate-spin" />}
-                        <span>Yes, Delete</span>
+                        {banning ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Ban className="h-3.5 w-3.5" />
+                        )}
+                        <span>Confirm Ban &amp; Notify</span>
                       </button>
                     </div>
-                  ))}
+                  </div>
+                )}
+
+                {liveSelected.banned && liveSelected.banReason && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900">
+                    <strong>Current Ban Reason:</strong> {liveSelected.banReason}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {hasPermission('ban_users') &&
+                    (liveSelected.banned ? (
+                      <button
+                        type="button"
+                        disabled={banning}
+                        onClick={handleUnbanUser}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-black bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {banning ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Unban User &amp; Notify</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBanBox(!showBanBox);
+                          setActionError('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-red-500 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>Ban User</span>
+                      </button>
+                    ))}
+
+                  {hasPermission('delete_users') &&
+                    (!confirmDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete Applicant</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-red-600">
+                          Confirm permanent delete?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={handleDelete}
+                          className="inline-flex items-center gap-1 rounded-full bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                        >
+                          {deleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>Yes, Delete</span>
+                        </button>
+                      </div>
+                    ))}
+                </div>
               </div>
             )}
           </div>

@@ -80,7 +80,15 @@ function portalFooterBlock(): string {
 }
 
 interface EmailPayload {
-  type?: 'cv_accepted' | 'interview' | 'interview_failed' | 'recalled' | 'hired' | 'password_reset';
+  type?:
+    | 'cv_accepted'
+    | 'interview'
+    | 'interview_failed'
+    | 'recalled'
+    | 'banned'
+    | 'unbanned'
+    | 'hired'
+    | 'password_reset';
   toEmail?: string;
   replyTo?: string;
   applicantName?: string;
@@ -184,6 +192,48 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
           </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
             Please check your Account Profile for upcoming Stage 2 interview schedules.
+          </p>
+          ${portalFooterBlock()}
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'banned') {
+    const reason = escapeHtml(payload.remark?.trim() || 'Violation of agency policies');
+    return {
+      subject: 'Account Suspended Notice | Myanmar Barber Academy Agency',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #b91c1c;">Account Suspended</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 16px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Your account on the <strong>Myanmar Barber Academy Agency</strong> portal has been suspended by our administration team.
+          </p>
+          <div style="background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; color: #7f1d1d;">
+            <strong>Suspension Reason:</strong><br/>
+            <span style="display: inline-block; margin-top: 4px;">${reason}</span>
+          </div>
+          <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
+            If you have questions or wish to appeal, please contact the Myanmar Barber Academy Agency administration team.
+          </p>
+          ${portalFooterBlock()}
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'unbanned') {
+    return {
+      subject: 'Account Reinstated | Myanmar Barber Academy Agency',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Account Access Restored</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 16px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Your account suspension on <strong>Myanmar Barber Academy Agency</strong> has been lifted. You now have full access to your profile again.
           </p>
           ${portalFooterBlock()}
         </div>

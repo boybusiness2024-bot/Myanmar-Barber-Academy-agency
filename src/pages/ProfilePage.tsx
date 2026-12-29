@@ -270,18 +270,59 @@ export function ProfilePage() {
               </button>
             </section>
 
-            {/* Banned Banner */}
+            {/* Prominent Ban Notification Card */}
             {(user.banned || myApp?.banned) && (
-              <div className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-red-800">
-                <Ban className="mt-0.5 h-5 w-5 shrink-0" />
-                <div>
-                  <h3 className="text-sm font-bold">Account Suspended</h3>
-                  <p className="mt-0.5 text-xs">
-                    Your account has been restricted by administration.
-                    {myApp?.banReason ? ` Reason: ${myApp.banReason}` : ''}
-                  </p>
+              <section className="rounded-2xl border-2 border-red-600 bg-red-50 p-5 text-red-950 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white">
+                    <Ban className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-red-700">
+                      Official Agency Notice
+                    </div>
+                    <h2 className="mt-0.5 text-base font-extrabold text-red-900">
+                      Your Account Has Been Banned / Suspended
+                    </h2>
+                    <div className="mt-2.5 rounded-xl border border-red-200 bg-white px-4 py-3 text-xs text-red-950">
+                      <strong className="text-red-800">Reason:</strong>{' '}
+                      {myApp?.banReason ||
+                        user.banReason ||
+                        'Your account has been suspended by administration.'}
+                    </div>
+                    <p className="mt-2 text-[11px] text-red-800">
+                      A copy of this notice has also been sent to your Gmail ({user.email}).
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </section>
+            )}
+
+            {/* Prominent Recall Notification Card */}
+            {stage === 'recalled' && myApp && (
+              <section className="rounded-2xl border-2 border-violet-700 bg-violet-50 p-5 text-violet-950 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-700 text-white">
+                    <RotateCcw className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-violet-700">
+                      Official Agency Notification
+                    </div>
+                    <h2 className="mt-0.5 text-base font-extrabold text-violet-950">
+                      Placement Recalled — Returned to Step 1
+                    </h2>
+                    <div className="mt-2.5 rounded-xl border border-violet-200 bg-white px-4 py-3 text-xs text-violet-950">
+                      <strong className="text-violet-800">Recall Reason:</strong>{' '}
+                      {myApp.lastRecallReason ||
+                        'Your previous placement has been recalled under agency terms.'}
+                    </div>
+                    <p className="mt-2 text-[11px] text-violet-800">
+                      Your CV is active in <strong>Step 1</strong> and our team will notify you when a new Step 2 interview is scheduled.
+                    </p>
+                  </div>
+                </div>
+              </section>
             )}
 
             {/* 3-Step Application Progress */}
