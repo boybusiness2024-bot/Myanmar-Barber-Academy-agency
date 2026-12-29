@@ -15,6 +15,7 @@ import {
   createAdminAccount,
   deleteAdminAccount,
   subscribeAdmins,
+  syncAdminEmailIndex,
   updateAdminAccount,
 } from '../../lib/store';
 import {
@@ -44,8 +45,18 @@ export function AdminsRbacTab() {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    return subscribeAdmins(setAdmins);
-  }, []);
+    return subscribeAdmins((list) => {
+      setAdmins(list);
+      // Auto-sync existing admins into adminEmails/{email} index so they can sign in immediately
+      if (adminSession?.role === 'super_admin') {
+        list.forEach((adm) => {
+          if (adm.email) {
+            syncAdminEmailIndex(adm).catch(() => {});
+          }
+        });
+      }
+    });
+  }, [adminSession?.role]);
 
   const toggleCreatePerm = (perm: AdminPermission) => {
     setSelectedPerms((prev) =>

@@ -626,7 +626,7 @@ export function subscribeAdmins(
   return subscribeLocal(LS_KEYS.admins, emit);
 }
 
-async function syncAdminEmailIndex(admin: AdminAccount): Promise<void> {
+export async function syncAdminEmailIndex(admin: AdminAccount): Promise<void> {
   if (!isFirebaseConfigured || !db || !admin.email) return;
   const normalizedEmail = admin.email.trim().toLowerCase();
   if (!normalizedEmail) return;
@@ -779,15 +779,38 @@ export async function findAdminByEmailOrUsername(
 ): Promise<AdminAccount | null> {
   const clean = identifier.trim().toLowerCase();
   if (isFirebaseConfigured && db) {
-    const byUser = await getDocs(
-      query(collection(db, 'admins'), where('username', '==', clean))
-    );
-    if (!byUser.empty) return byUser.docs[0].data() as AdminAccount;
+    // 1. If identifier looks like an email, query by email FIRST so Firestore
+    //    verified-email security rules allow the read without failing on username query.
+    if (clean.includes('@')) {
+      try {
+        const byEmail = await getDocs(
+          query(collection(db, 'admins'), where('email', '==', clean))
+        );
+        if (!byEmail.empty) return byEmail.docs[0].data() as AdminAccount;
+      } catch {
+        // ignore permission error and fall through
+      }
+    }
 
-    const byEmail = await getDocs(
-      query(collection(db, 'admins'), where('email', '==', clean))
-    );
-    if (!byEmail.empty) return byEmail.docs[0].data() as AdminAccount;
+    try {
+      const byUser = await getDocs(
+        query(collection(db, 'admins'), where('username', '==', clean))
+      );
+      if (!byUser.empty) return byUser.docs[0].data() as AdminAccount;
+    } catch {
+      // ignore permission error and fall through
+    }
+
+    if (!clean.includes('@')) {
+      try {
+        const byEmail = await getDocs(
+          query(collection(db, 'admins'), where('email', '==', clean))
+        );
+        if (!byEmail.empty) return byEmail.docs[0].data() as AdminAccount;
+      } catch {
+        // ignore
+      }
+    }
     return null;
   }
 
