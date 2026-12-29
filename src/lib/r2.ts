@@ -208,7 +208,7 @@ export async function sendInterviewEmail(params: {
   adminEmail?: string;
   interview: Pick<
     InterviewInfo,
-    'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes'
+    'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes' | 'mapLink'
   >;
 }): Promise<SendEmailResult> {
   return dispatchStageEmail({ type: 'interview', ...params });

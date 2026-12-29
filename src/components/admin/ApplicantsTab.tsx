@@ -15,6 +15,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Pencil,
   Phone,
   RotateCcw,
@@ -118,6 +119,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('12:00');
   const [notes, setNotes] = useState('');
+  const [mapLink, setMapLink] = useState('');
 
   // Stage 3 Hired company
   const [hiredCompany, setHiredCompany] = useState('');
@@ -183,6 +185,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     setStartTime(app.interview?.startTime || '10:00');
     setEndTime(app.interview?.endTime || '12:00');
     setNotes(app.interview?.notes || '');
+    setMapLink(app.interview?.mapLink || '');
     setHiredCompany(app.placedCompany || app.interview?.companyName || '');
     setFailRemark('');
     setRecallReason('');
@@ -235,6 +238,10 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       setActionError('Please fill in Shop/Company, Position, Date, and Interview Time.');
       return;
     }
+    if (mapLink.trim() && !/^https?:\/\//i.test(mapLink.trim())) {
+      setActionError('Google Maps link must start with https:// or http://');
+      return;
+    }
     setSendingInterview(true);
     setActionNotice('');
     setActionError('');
@@ -246,6 +253,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         startTime,
         endTime,
         notes: notes.trim(),
+        ...(mapLink.trim() ? { mapLink: mapLink.trim() } : {}),
         confirmedAt: new Date().toISOString(),
         confirmedBy: adminSession?.displayName || 'Admin',
         readByUser: false,
@@ -1355,13 +1363,27 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
 
                         <div>
                           <label className="block text-[11px] font-bold text-neutral-700">
-                            Shop Address / Notes
+                            Shop Address / Notes (Optional)
                           </label>
                           <input
                             type="text"
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
                             placeholder="e.g. Hledan Road, Yangon — Ask for Store Manager"
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] font-bold text-neutral-700">
+                            <MapPin className="h-3 w-3 text-neutral-500" />
+                            <span>Location Google Maps Link (Optional)</span>
+                          </label>
+                          <input
+                            type="url"
+                            value={mapLink}
+                            onChange={(e) => setMapLink(e.target.value)}
+                            placeholder="https://maps.app.goo.gl/... or https://maps.google.com/..."
                             className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                           />
                         </div>

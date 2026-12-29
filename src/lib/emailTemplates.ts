@@ -46,7 +46,7 @@ export interface ClientEmailPayload {
   hiredCompany?: string;
   interview?: Pick<
     InterviewInfo,
-    'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes'
+    'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes' | 'mapLink'
   >;
 }
 
@@ -64,6 +64,10 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
     const st = escapeHtml(iv.startTime);
     const et = escapeHtml(iv.endTime);
     const notes = escapeHtml(iv.notes);
+    const safeMapLink =
+      iv.mapLink && /^https?:\/\//i.test(iv.mapLink.trim())
+        ? escapeHtml(iv.mapLink.trim())
+        : '';
 
     return {
       subject: `Interview Scheduled — ${iv.companyName} | ${AGENCY_SENDER_NAME}`,
@@ -82,6 +86,7 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
               <tr><td style="padding: 6px 0; color: #737373;">Date:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${dt}</td></tr>
               <tr><td style="padding: 6px 0; color: #737373;">Time:</td><td style="padding: 6px 0; font-weight: 600; color: #0a0a0a;">${st} – ${et}</td></tr>
               ${notes ? `<tr><td style="padding: 6px 0; color: #737373; vertical-align: top;">Location / Notes:</td><td style="padding: 6px 0; color: #262626;">${notes}</td></tr>` : ''}
+              ${safeMapLink ? `<tr><td style="padding: 8px 0 4px 0; color: #737373; vertical-align: middle;">Google Maps:</td><td style="padding: 8px 0 4px 0;"><a href="${safeMapLink}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 12px; font-weight: 700; padding: 7px 14px; border-radius: 9999px;">Open Location in Google Maps →</a></td></tr>` : ''}
             </table>
           </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">

@@ -135,6 +135,7 @@ export interface InterviewHistoryItem {
   date: string;
   startTime: string;
   endTime: string;
+  mapLink?: string;
   outcome: 'failed' | 'passed';
   remark?: string;
   recordedAt: string;
@@ -148,6 +149,7 @@ export interface InterviewInfo {
   startTime: string;
   endTime: string;
   notes?: string;
+  mapLink?: string;
   confirmedAt: string;
   confirmedBy: string;
   readByUser?: boolean;

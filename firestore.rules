@@ -304,7 +304,7 @@ service cloud.firestore {
     function isValidInterview(interview) {
       return isValidMap(interview, [
           'companyName', 'position', 'date', 'startTime', 'endTime',
-          'notes', 'confirmedAt', 'confirmedBy', 'readByUser'
+          'notes', 'mapLink', 'confirmedAt', 'confirmedBy', 'readByUser'
         ]) &&
         interview.keys().hasAll([
           'companyName', 'position', 'date', 'startTime', 'endTime',
@@ -316,6 +316,7 @@ service cloud.firestore {
         isStringInRange(interview.startTime, 1, 20) &&
         isStringInRange(interview.endTime, 1, 20) &&
         (!('notes' in interview) || isStringInRange(interview.notes, 0, 2000)) &&
+        (!('mapLink' in interview) || isValidOptionalUrl(interview.mapLink)) &&
         isValidDateString(interview.confirmedAt) &&
         isStringInRange(interview.confirmedBy, 1, 150) &&
         (!('readByUser' in interview) || interview.readByUser is bool);
