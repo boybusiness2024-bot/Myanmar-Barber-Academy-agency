@@ -200,19 +200,22 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
 
   const liveStage = liveSelected ? normalizeStage(liveSelected.status) : 'pending';
 
-  // Stage 1: Confirm & Accept CV
+  // Stage 1: Confirm & Accept CV (Save to database FIRST, then send Gmail notification)
   const handleAcceptCv = async () => {
     if (!liveSelected) return;
     setAccepting(true);
     setActionNotice('');
     setActionError('');
     try {
+      await acceptApplicationCv(liveSelected.uid, false);
       const emailRes = await sendCvAcceptedEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
         adminEmail: adminSession?.email,
       });
-      await acceptApplicationCv(liveSelected.uid, emailRes.sent);
+      if (emailRes.sent) {
+        await updateApplication(liveSelected.uid, { approvalEmailSent: true }).catch(() => {});
+      }
       setActionNotice(
         emailRes.sent
           ? `Stage 1 complete: CV accepted and confirmation email sent to ${liveSelected.email}.`
@@ -262,14 +265,18 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         readByUser: false,
       };
 
+      // Save to database FIRST so we NEVER send an interview email if the save fails!
+      await assignInterview(liveSelected.uid, interviewPayload, false);
+
       const emailRes = await sendInterviewEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
         adminEmail: adminSession?.email,
         interview: interviewPayload,
       });
-
-      await assignInterview(liveSelected.uid, interviewPayload, emailRes.sent);
+      if (emailRes.sent) {
+        await updateApplication(liveSelected.uid, { interviewEmailSent: true }).catch(() => {});
+      }
       setHiredCompany(companyName.trim());
       setActionNotice(
         emailRes.sent
@@ -296,18 +303,22 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     setActionNotice('');
     setActionError('');
     try {
+      // Save to database FIRST, then send congratulations email
+      await markApplicantHired(
+        liveSelected,
+        finalShop,
+        false,
+        adminSession?.displayName || 'Admin'
+      );
       const emailRes = await sendHiredEmail({
         toEmail: liveSelected.email,
         applicantName: liveSelected.applicantName,
         adminEmail: adminSession?.email,
         hiredCompany: finalShop,
       });
-      await markApplicantHired(
-        liveSelected,
-        finalShop,
-        emailRes.sent,
-        adminSession?.displayName || 'Admin'
-      );
+      if (emailRes.sent) {
+        await updateApplication(liveSelected.uid, { hiredEmailSent: true }).catch(() => {});
+      }
       setActionNotice(
         emailRes.sent
           ? `Stage 3 complete: Marked as Hired at ${finalShop} and congratulatory email sent.`
