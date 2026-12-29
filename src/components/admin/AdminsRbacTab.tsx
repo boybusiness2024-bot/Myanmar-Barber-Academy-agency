@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { generateId } from '../../lib/crypto';
 import { toSafeErrorMessage } from '../../lib/errors';
+import { sendAdminAppointedEmail } from '../../lib/r2';
 import {
   createAdminAccount,
   deleteAdminAccount,
@@ -72,27 +73,54 @@ export function AdminsRbacTab() {
       setError('Password must be at least 6 characters.');
       return;
     }
+    if (!email.trim() || !email.includes('@')) {
+      setError('Please enter a valid Admin Gmail address so they can sign in and receive their appointment email.');
+      return;
+    }
     setCreating(true);
     try {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanUsername = username.trim().toLowerCase();
+      const cleanName = displayName.trim();
+      const cleanPassword = password.trim();
+
       await createAdminAccount(
         {
           id: generateId('admin'),
-          username: username.trim().toLowerCase(),
-          displayName: displayName.trim(),
-          email: email.trim().toLowerCase() || undefined,
+          username: cleanUsername,
+          displayName: cleanName,
+          email: cleanEmail,
           role: 'admin',
           permissions: selectedPerms,
           active: true,
           createdAt: new Date().toISOString(),
           createdBy: adminSession?.email || adminSession?.displayName || 'Super Admin',
         },
-        password.trim()
+        cleanPassword
       );
+
+      const permLabels = ALL_ADMIN_PERMISSIONS.filter((p) =>
+        selectedPerms.includes(p.key)
+      ).map((p) => p.label);
+
+      const emailRes = await sendAdminAppointedEmail({
+        toEmail: cleanEmail,
+        applicantName: cleanName,
+        adminEmail: adminSession?.email,
+        adminUsername: cleanUsername,
+        adminPassword: cleanPassword,
+        adminPermissions: permLabels,
+      });
+
       setUsername('');
       setPassword('');
       setDisplayName('');
       setEmail('');
-      setNotice('New Admin appointed and permissions assigned successfully.');
+      setNotice(
+        emailRes.sent
+          ? `New Admin "${cleanName}" appointed and welcome email sent to ${cleanEmail}.`
+          : `New Admin "${cleanName}" appointed. (${emailRes.message})`
+      );
     } catch (err) {
       setError(toSafeErrorMessage(err, 'Connection error while creating admin.'));
     } finally {
@@ -243,10 +271,11 @@ export function AdminsRbacTab() {
           </div>
           <div>
             <label className="block text-xs font-bold uppercase tracking-wide text-neutral-700">
-              Email (for Forgot Password)
+              Admin Gmail Address * (Login &amp; Invite Email)
             </label>
             <input
               type="email"
+              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@gmail.com"

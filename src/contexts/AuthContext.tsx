@@ -18,6 +18,7 @@ import {
 } from '../lib/firebase';
 import {
   findAdminByEmailOrUsername,
+  getAdminByVerifiedEmail,
   getSuperAdminProfile,
   getUserProfile,
   updateAdminAccount,
@@ -261,7 +262,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // 2. Check appointed Admin accounts
-      const account = await verifyAdminCredentials(username, password);
+      let account = null;
+      try {
+        account = await verifyAdminCredentials(username, password);
+      } catch (credErr) {
+        const msg = credErr instanceof Error ? credErr.message.toLowerCase() : '';
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          throw new Error(
+            'For security, appointed Admins please tap "Sign In with Gmail (Admin & Super Admin)" below using your appointed Gmail address.'
+          );
+        }
+        throw credErr;
+      }
       if (!account) {
         throw new Error('Invalid username or password.');
       }
@@ -344,8 +356,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return session;
       }
 
-      // 2. Common Admin connected Gmail match
-      const matchedAdmin = await findAdminByEmailOrUsername(email);
+      // 2. Common Admin connected Gmail match (direct doc lookup via adminEmails/{email})
+      const indexedAdmin = await getAdminByVerifiedEmail(email);
+      const matchedAdmin =
+        indexedAdmin || (await findAdminByEmailOrUsername(email).catch(() => null));
       if (matchedAdmin && matchedAdmin.active) {
         const session: AdminSession = {
           id: matchedAdmin.id,

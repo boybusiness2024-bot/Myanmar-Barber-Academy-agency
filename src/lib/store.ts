@@ -626,6 +626,65 @@ export function subscribeAdmins(
   return subscribeLocal(LS_KEYS.admins, emit);
 }
 
+async function syncAdminEmailIndex(admin: AdminAccount): Promise<void> {
+  if (!isFirebaseConfigured || !db || !admin.email) return;
+  const normalizedEmail = admin.email.trim().toLowerCase();
+  if (!normalizedEmail) return;
+
+  await setDoc(doc(db, 'adminEmails', normalizedEmail), {
+    email: normalizedEmail,
+    adminId: admin.id,
+    username: admin.username,
+    displayName: admin.displayName,
+    photoUrl: admin.photoUrl || '',
+    role: admin.role,
+    permissions: admin.permissions,
+    active: admin.active,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function getAdminByVerifiedEmail(email: string): Promise<AdminAccount | null> {
+  const clean = email.trim().toLowerCase();
+  if (!clean) return null;
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'adminEmails', clean));
+      if (snap.exists()) {
+        const d = snap.data() as {
+          adminId: string;
+          username: string;
+          displayName: string;
+          photoUrl?: string;
+          email: string;
+          role: 'super_admin' | 'admin';
+          permissions: AdminAccount['permissions'];
+          active: boolean;
+          updatedAt?: string;
+        };
+        return {
+          id: d.adminId,
+          username: d.username,
+          passwordHash: '',
+          displayName: d.displayName,
+          photoUrl: d.photoUrl || '',
+          email: d.email,
+          role: d.role,
+          permissions: d.permissions || [],
+          active: Boolean(d.active),
+          createdAt: d.updatedAt || new Date().toISOString(),
+          createdBy: 'Super Admin',
+        };
+      }
+    } catch {
+      // fall through to legacy lookup
+    }
+  }
+
+  return null;
+}
+
 export async function createAdminAccount(
   admin: Omit<AdminAccount, 'passwordHash'>,
   rawPassword: string
@@ -634,6 +693,7 @@ export async function createAdminAccount(
   const full: AdminAccount = stripUndefined({
     ...admin,
     username: admin.username.trim().toLowerCase(),
+    ...(admin.email ? { email: admin.email.trim().toLowerCase() } : {}),
     passwordHash,
   });
 
@@ -647,6 +707,7 @@ export async function createAdminAccount(
       throw new Error('This username is already taken.');
     }
     await setDoc(doc(db, 'admins', full.id), full);
+    await syncAdminEmailIndex(full);
     return;
   }
 
@@ -663,12 +724,26 @@ export async function updateAdminAccount(
   newPassword?: string
 ): Promise<void> {
   const finalUpdates: Partial<AdminAccount> = stripUndefined({ ...updates });
+  if (finalUpdates.email) {
+    finalUpdates.email = finalUpdates.email.trim().toLowerCase();
+  }
   if (newPassword && newPassword.trim()) {
     finalUpdates.passwordHash = await hashPassword(newPassword.trim());
   }
 
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'admins', id), finalUpdates);
+    const ref = doc(db, 'admins', id);
+    const prevSnap = await getDoc(ref).catch(() => null);
+    const prevData = prevSnap?.exists() ? (prevSnap.data() as AdminAccount) : null;
+    await updateDoc(ref, finalUpdates);
+
+    const merged = { ...(prevData || {}), ...finalUpdates } as AdminAccount;
+    if (prevData?.email && finalUpdates.email && prevData.email.toLowerCase() !== finalUpdates.email) {
+      await deleteDoc(doc(db, 'adminEmails', prevData.email.toLowerCase())).catch(() => {});
+    }
+    if (merged.email) {
+      await syncAdminEmailIndex(merged).catch(() => {});
+    }
     return;
   }
 
@@ -681,7 +756,15 @@ export async function updateAdminAccount(
 
 export async function deleteAdminAccount(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'admins', id));
+    const ref = doc(db, 'admins', id);
+    const prevSnap = await getDoc(ref).catch(() => null);
+    const prevEmail = prevSnap?.exists()
+      ? ((prevSnap.data() as AdminAccount).email || '').toLowerCase()
+      : '';
+    await deleteDoc(ref);
+    if (prevEmail) {
+      await deleteDoc(doc(db, 'adminEmails', prevEmail)).catch(() => {});
+    }
     return;
   }
   const admins = readLocal<AdminAccount[]>(LS_KEYS.admins, []);

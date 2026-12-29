@@ -260,6 +260,17 @@ export async function sendUnbannedEmail(params: {
   return dispatchStageEmail({ type: 'unbanned', ...params });
 }
 
+export async function sendAdminAppointedEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  adminEmail?: string;
+  adminUsername: string;
+  adminPassword: string;
+  adminPermissions: string[];
+}): Promise<SendEmailResult> {
+  return dispatchStageEmail({ type: 'admin_appointed', ...params });
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

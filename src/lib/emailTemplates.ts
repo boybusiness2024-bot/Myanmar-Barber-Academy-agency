@@ -5,6 +5,8 @@ export const AGENCY_PORTAL_URL =
   'https://myanmar-barber-academy-agency.myanmar-barber-academy-agency.workers.dev/';
 export const AGENCY_PROFILE_URL =
   'https://myanmar-barber-academy-agency.myanmar-barber-academy-agency.workers.dev/profile';
+export const AGENCY_ADMIN_LOGIN_URL =
+  'https://myanmar-barber-academy-agency.myanmar-barber-academy-agency.workers.dev/admin/login';
 
 function escapeHtml(input: string | undefined): string {
   if (!input) return '';
@@ -37,13 +39,17 @@ export interface ClientEmailPayload {
     | 'hired'
     | 'recalled'
     | 'banned'
-    | 'unbanned';
+    | 'unbanned'
+    | 'admin_appointed';
   toEmail: string;
   applicantName: string;
   adminEmail?: string;
   companyName?: string;
   remark?: string;
   hiredCompany?: string;
+  adminUsername?: string;
+  adminPassword?: string;
+  adminPermissions?: string[];
   interview?: Pick<
     InterviewInfo,
     'companyName' | 'position' | 'date' | 'startTime' | 'endTime' | 'notes' | 'mapLink'
@@ -145,6 +151,51 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
             Please check your Account Profile for upcoming Stage 2 interview schedules.
           </p>
           ${portalFooterBlock()}
+        </div>
+      `,
+    };
+  }
+
+  if (payload.type === 'admin_appointed') {
+    const uname = escapeHtml(payload.adminUsername || '');
+    const pwd = escapeHtml(payload.adminPassword || '');
+    const perms = (payload.adminPermissions || []).map((p) => escapeHtml(p));
+    const permsHtml = perms.length
+      ? `<ul style="margin: 8px 0 0 0; padding-left: 18px; color: #262626; font-size: 13px; line-height: 1.7;">${perms.map((p) => `<li>${p}</li>`).join('')}</ul>`
+      : '<p style="margin: 6px 0 0 0; font-size: 13px; color: #525252;">Assigned permissions can be updated anytime by the Super Admin.</p>';
+
+    return {
+      subject: `You Have Been Appointed as Admin | ${AGENCY_SENDER_NAME}`,
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">${AGENCY_SENDER_NAME}</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Welcome — You Are Now an Admin</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 18px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            The Super Admin has appointed you as an <strong>Admin</strong> on the <strong>${AGENCY_SENDER_NAME}</strong> portal.
+          </p>
+          <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+              <tr><td style="padding: 5px 0; color: #737373; width: 140px;">Connected Gmail:</td><td style="padding: 5px 0; font-weight: 700; color: #0a0a0a;">${escapeHtml(payload.toEmail)}</td></tr>
+              ${uname ? `<tr><td style="padding: 5px 0; color: #737373;">Username:</td><td style="padding: 5px 0; font-weight: 700; color: #0a0a0a;">${uname}</td></tr>` : ''}
+              ${pwd ? `<tr><td style="padding: 5px 0; color: #737373;">Temporary Password:</td><td style="padding: 5px 0; font-weight: 700; color: #0a0a0a;">${pwd}</td></tr>` : ''}
+            </table>
+          </div>
+          <div style="margin-bottom: 18px;">
+            <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #525252;">Your Assigned Permissions</div>
+            ${permsHtml}
+          </div>
+          <div style="background: #f5f5f5; border-radius: 10px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px; color: #262626; line-height: 1.6;">
+            <strong>How to Sign In:</strong><br/>
+            1. Click the button below to open the Admin Portal.<br/>
+            2. Tap <strong>&ldquo;Sign In with Gmail (Admin &amp; Super Admin)&rdquo;</strong> and select <strong>${escapeHtml(payload.toEmail)}</strong>.
+          </div>
+          <a href="${AGENCY_ADMIN_LOGIN_URL}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 24px; border-radius: 9999px;">
+            Open Admin Portal →
+          </a>
+          <p style="font-size: 12px; color: #737373; margin: 16px 0 0 0; line-height: 1.5;">
+            Direct Link: <a href="${AGENCY_ADMIN_LOGIN_URL}" style="color: #0a0a0a; text-decoration: underline;">${AGENCY_ADMIN_LOGIN_URL}</a>
+          </p>
         </div>
       `,
     };
