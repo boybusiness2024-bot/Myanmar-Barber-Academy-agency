@@ -338,6 +338,16 @@ export default {
             );
           }
 
+          const gasJson = (await gasRes.json().catch(() => null)) as { ok?: boolean } | null;
+          if (gasJson && gasJson.ok === false) {
+            return withSecurityHeaders(
+              Response.json(
+                { error: 'Email delivery failed. Please check email configuration.' },
+                { status: 502 }
+              )
+            );
+          }
+
           return withSecurityHeaders(Response.json({ ok: true }));
         }
 
