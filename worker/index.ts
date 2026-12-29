@@ -1020,11 +1020,20 @@ export default {
     }
 
     // 4. Serve Static SPA Assets with Security Headers
+    if (request.method === 'GET' && !url.pathname.startsWith('/api/')) {
+      const hasFileExtension = /\.[a-zA-Z0-9]+$/.test(url.pathname);
+      if (!hasFileExtension) {
+        const rootUrl = new URL('/', request.url);
+        const spaResponse = await env.ASSETS.fetch(new Request(rootUrl, { method: 'GET' }));
+        return withSecurityHeaders(spaResponse);
+      }
+    }
+
     const assetResponse = await env.ASSETS.fetch(request);
     if (assetResponse.status === 404 && request.method === 'GET') {
-      const indexUrl = new URL('/index.html', request.url);
+      const rootUrl = new URL('/', request.url);
       return withSecurityHeaders(
-        await env.ASSETS.fetch(new Request(indexUrl, request))
+        await env.ASSETS.fetch(new Request(rootUrl, { method: 'GET' }))
       );
     }
     return withSecurityHeaders(assetResponse);

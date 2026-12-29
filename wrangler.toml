@@ -5,6 +5,7 @@ compatibility_date = "2025-02-01"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
+not_found_handling = "single-page-application"
 
 [[r2_buckets]]
 binding = "MBA_BUCKET"
