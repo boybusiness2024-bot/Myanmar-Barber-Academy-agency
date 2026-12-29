@@ -1,6 +1,10 @@
 import type { InterviewInfo } from '../types';
 
 export const AGENCY_SENDER_NAME = 'Myanmar Barber Academy Agency';
+export const AGENCY_PORTAL_URL =
+  'https://myanmar-barber-academy-agency.myanmar-barber-academy-agency.workers.dev/';
+export const AGENCY_PROFILE_URL =
+  'https://myanmar-barber-academy-agency.myanmar-barber-academy-agency.workers.dev/profile';
 
 function escapeHtml(input: string | undefined): string {
   if (!input) return '';
@@ -12,8 +16,21 @@ function escapeHtml(input: string | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
+function portalFooterBlock(): string {
+  return `
+    <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid #e5e5e5;">
+      <a href="${AGENCY_PROFILE_URL}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 22px; border-radius: 9999px;">
+        Open My Profile &amp; Application Status →
+      </a>
+      <p style="font-size: 12px; color: #737373; margin: 12px 0 0 0; line-height: 1.5;">
+        Website Portal: <a href="${AGENCY_PORTAL_URL}" style="color: #0a0a0a; text-decoration: underline;">${AGENCY_PORTAL_URL}</a>
+      </p>
+    </div>
+  `;
+}
+
 export interface ClientEmailPayload {
-  type: 'cv_accepted' | 'interview' | 'interview_failed' | 'hired';
+  type: 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'recalled';
   toEmail: string;
   applicantName: string;
   adminEmail?: string;
@@ -51,7 +68,7 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
             Hello <strong>${name}</strong>,<br/>
             Great news! Your application has progressed to <strong>Stage 2: Interview</strong>. Please review your exact interview details below:
           </p>
-          <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 18px 20px; margin-bottom: 20px;">
+          <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 18px 20px; margin-bottom: 16px;">
             <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
               <tr><td style="padding: 6px 0; color: #737373; width: 140px;">Shop / Company:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${company}</td></tr>
               <tr><td style="padding: 6px 0; color: #737373;">Position:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${pos}</td></tr>
@@ -61,8 +78,9 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
             </table>
           </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
-            You can also view these details anytime inside your private Account Profile on the ${AGENCY_SENDER_NAME} portal.
+            You can view these details anytime inside your personal Account Profile.
           </p>
+          ${portalFooterBlock()}
         </div>
       `,
     };
@@ -70,7 +88,7 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
 
   if (payload.type === 'interview_failed') {
     const shop = escapeHtml(payload.companyName || 'our partner barbershop');
-    const remark = escapeHtml(payload.remark);
+    const remark = escapeHtml(payload.remark?.trim() || 'Did not pass interview');
     return {
       subject: `Interview Result Update | ${AGENCY_SENDER_NAME}`,
       html: `
@@ -79,12 +97,42 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
           <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Interview Result Update</h2>
           <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 16px 0;">
             Hello <strong>${name}</strong>,<br/>
-            Thank you for attending your recent interview at <strong>${shop}</strong>. Unfortunately, you were not selected for this position at this time.
+            Thank you for attending your recent interview at <strong>${shop}</strong>. Unfortunately, you were not selected for this position.
           </p>
-          ${remark ? `<div style="background: #fafafa; border-left: 4px solid #737373; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; color: #404040;"><strong>Remark:</strong> ${remark}</div>` : ''}
+          <div style="background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; color: #78350f;">
+            <strong>Reason / Admin Feedback:</strong><br/>
+            <span style="display: inline-block; margin-top: 4px;">${remark}</span>
+          </div>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
-            Your CV remains active in <strong>Stage 1 (CV Accepted)</strong>, and our team will continue matching you with upcoming barbershop interview opportunities.
+            Your CV remains active in <strong>Stage 1 (CV Accepted)</strong>, and our agency will continue matching you with upcoming barbershop interview opportunities.
           </p>
+          ${portalFooterBlock()}
+        </div>
+      `,
+    };
+  }
+
+  if (payload.type === 'recalled') {
+    const shop = escapeHtml(payload.companyName || 'your previous placement');
+    const reason = escapeHtml(payload.remark?.trim() || 'Placement recalled under agency 3-month guarantee');
+    return {
+      subject: `Placement Recall Notice — Returned to Stage 1 | ${AGENCY_SENDER_NAME}`,
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">${AGENCY_SENDER_NAME}</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Placement Recall Notification</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 16px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            Your placement at <strong>${shop}</strong> has been recalled by our administration team. You have been returned to <strong>Stage 1 (Active Pool)</strong> so we can arrange a new barbershop placement for you.
+          </p>
+          <div style="background: #f5f3ff; border: 1px solid #ddd6fe; border-left: 4px solid #6d28d9; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; color: #4c1d95;">
+            <strong>Recall Remark / Reason:</strong><br/>
+            <span style="display: inline-block; margin-top: 4px;">${reason}</span>
+          </div>
+          <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
+            Please check your Account Profile for upcoming Stage 2 interview schedules.
+          </p>
+          ${portalFooterBlock()}
         </div>
       `,
     };
@@ -103,8 +151,9 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
             Congratulations on passing your interview! Your job placement at <strong>${company}</strong> has been confirmed (Stage 3 Complete).
           </p>
           <p style="font-size: 13px; color: #525252; line-height: 1.6; margin: 0;">
-            Log in to your Account Profile to view your placement status. We wish you great success in your new role!
+            Log in to your Account Profile to view your placement details. We wish you great success in your new role!
           </p>
+          ${portalFooterBlock()}
         </div>
       `,
     };
@@ -125,6 +174,7 @@ export function buildClientEmailHtml(payload: ClientEmailPayload): {
         <p style="font-size: 13px; line-height: 1.6; color: #525252; margin: 0;">
           We will notify you by email and inside your personal Account Profile as soon as an interview is scheduled with a partner barbershop.
         </p>
+        ${portalFooterBlock()}
       </div>
     `,
   };

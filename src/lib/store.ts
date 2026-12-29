@@ -21,6 +21,7 @@ import type {
   FormField,
   InterviewHistoryItem,
   InterviewInfo,
+  RecallHistoryItem,
   SiteSettings,
   SuperAdminProfile,
   UserProfile,
@@ -354,7 +355,7 @@ export async function upsertUserProfile(profile: UserProfile): Promise<void> {
 
 export function normalizeStage(
   status: ApplicationStatus
-): 'pending' | 'cv_accepted' | 'interview' | 'interview_failed' | 'hired' | 'rejected' {
+): 'pending' | 'cv_accepted' | 'interview' | 'interview_failed' | 'recalled' | 'hired' | 'rejected' {
   if (status === 'approved') return 'cv_accepted';
   if (status === 'placed') return 'hired';
   return status;
@@ -528,6 +529,31 @@ export async function markApplicantHired(
     hiredEmailSent: emailSent,
     interviewCount: nextCount,
     interviewHistory: [entry, ...prevHistory],
+  });
+}
+
+/** Recall a Stage 3 (Hired) applicant (e.g. within 3-month guarantee) — returns to Stage 1 active pool with recall remark & history */
+export async function recallHiredApplicant(
+  app: ApplicationRecord,
+  reason: string,
+  recalledBy: string
+): Promise<void> {
+  const prevRecalls: RecallHistoryItem[] = Array.isArray(app.recallHistory)
+    ? app.recallHistory
+    : [];
+  const nextCount = (app.recallCount || prevRecalls.length) + 1;
+  const entry: RecallHistoryItem = {
+    companyName: app.placedCompany || app.interview?.companyName || 'Previous Placement',
+    reason: reason.trim() || 'Placement recalled under 3-month guarantee',
+    recalledAt: new Date().toISOString(),
+    recalledBy,
+  };
+
+  await updateApplication(app.uid, {
+    status: 'recalled',
+    recallCount: nextCount,
+    recallHistory: [entry, ...prevRecalls],
+    lastRecallReason: entry.reason,
   });
 }
 

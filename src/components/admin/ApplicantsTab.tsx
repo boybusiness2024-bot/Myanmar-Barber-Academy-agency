@@ -17,6 +17,7 @@ import {
   Mail,
   Pencil,
   Phone,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -30,6 +31,7 @@ import {
   sendHiredEmail,
   sendInterviewEmail,
   sendInterviewFailedEmail,
+  sendRecalledEmail,
 } from '../../lib/r2';
 import { toSafeErrorMessage } from '../../lib/errors';
 import {
@@ -39,6 +41,7 @@ import {
   markApplicantHired,
   markInterviewFailed,
   normalizeStage,
+  recallHiredApplicant,
   setApplicantGrade,
   toggleBanApplicant,
   updateApplication,
@@ -68,6 +71,7 @@ type StageFilter =
   | 'cv_accepted'
   | 'interview'
   | 'interview_failed'
+  | 'recalled'
   | 'hired'
   | 'banned';
 
@@ -90,6 +94,8 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   const [hiring, setHiring] = useState(false);
   const [failingInterview, setFailingInterview] = useState(false);
   const [failRemark, setFailRemark] = useState('');
+  const [recalling, setRecalling] = useState(false);
+  const [recallReason, setRecallReason] = useState('');
   const [banning, setBanning] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -125,9 +131,9 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
       if (stageFilter === 'banned') {
         if (!app.banned) return false;
       } else if (stageFilter === 'cv_accepted') {
-        // Applicants who did not pass an interview remain active in Stage 1 (CV Accepted)
+        // Applicants who failed an interview OR were recalled remain active in Stage 1 (CV Accepted)
         const st = normalizeStage(app.status);
-        if (st !== 'cv_accepted' && st !== 'interview_failed') return false;
+        if (st !== 'cv_accepted' && st !== 'interview_failed' && st !== 'recalled') return false;
       } else if (stageFilter !== 'ALL') {
         if (normalizeStage(app.status) !== stageFilter) return false;
       }
@@ -173,6 +179,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     setNotes(app.interview?.notes || '');
     setHiredCompany(app.placedCompany || app.interview?.companyName || '');
     setFailRemark('');
+    setRecallReason('');
   };
 
   const liveSelected = selected
@@ -337,6 +344,51 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
   };
 
+  // Recall (from Stage 3 Hired -> returns to Stage 1 Active Pool with Recall Reason & Email)
+  const handleRecallApplicant = async () => {
+    if (!liveSelected) return;
+    if (liveStage !== 'hired') {
+      setActionError('Only Stage 3 (Hired) applicants can be recalled.');
+      return;
+    }
+    if (!recallReason.trim()) {
+      setActionError('Please enter a Recall Reason / Remark before confirming.');
+      return;
+    }
+    setRecalling(true);
+    setActionNotice('');
+    setActionError('');
+    try {
+      const reasonText = recallReason.trim();
+      const prevShop =
+        liveSelected.placedCompany || liveSelected.interview?.companyName;
+      await recallHiredApplicant(
+        liveSelected,
+        reasonText,
+        adminSession?.displayName || 'Admin'
+      );
+      const emailRes = await sendRecalledEmail({
+        toEmail: liveSelected.email,
+        applicantName: liveSelected.applicantName,
+        adminEmail: adminSession?.email,
+        companyName: prevShop,
+        remark: reasonText,
+      });
+      setRecallReason('');
+      setActionNotice(
+        emailRes.sent
+          ? `Applicant recalled and returned to Stage 1 Active Pool. Recall notice & remark sent to ${liveSelected.email}.`
+          : `Applicant recalled and returned to Stage 1 Active Pool. (${emailRes.message})`
+      );
+    } catch (err) {
+      setActionError(
+        toSafeErrorMessage(err, 'Connection error while recalling applicant.')
+      );
+    } finally {
+      setRecalling(false);
+    }
+  };
+
   const handleSetGrade = async (grade: ApplicantGrade) => {
     if (!liveSelected) return;
     setGrading(true);
@@ -438,6 +490,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
         </span>
       );
     }
+    if (st === 'recalled') {
+      return (
+        <span className="rounded-full border border-violet-600 bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
+          Stage 1 • Recalled
+        </span>
+      );
+    }
     if (st === 'interview_failed') {
       return (
         <span className="rounded-full border border-amber-600 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
@@ -522,6 +581,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
             <option value="cv_accepted">Stage 1: CV Accepted (Active Pool)</option>
             <option value="interview">Stage 2: Interview Scheduled</option>
             <option value="interview_failed">Interview Not Passed</option>
+            <option value="recalled">Recalled (Returned to Stage 1)</option>
             <option value="hired">Stage 3: Hired / Placed</option>
             <option value="banned">Banned Users</option>
           </select>
@@ -595,6 +655,12 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                         {(app.interviewCount || app.interviewHistory?.length) === 1
                           ? 'Interview'
                           : 'Interviews'}
+                      </span>
+                    )}
+                    {((app.recallCount || 0) > 0 ||
+                      (app.recallHistory?.length || 0) > 0) && (
+                      <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                        Recall: {app.recallCount || app.recallHistory?.length}
                       </span>
                     )}
                     <span className="text-[11px] text-neutral-400">
@@ -730,7 +796,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                 { key: 'cv', label: 'Full CV Form', icon: FileText },
                 {
                   key: 'history',
-                  label: `Interview History (${liveSelected.interviewHistory?.length || 0})`,
+                  label: `History (${(liveSelected.interviewHistory?.length || 0) + (liveSelected.recallHistory?.length || 0)})`,
                   icon: History,
                 },
               ].map((t) => {
@@ -895,13 +961,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
               </div>
             )}
 
-            {/* TAB 3: Complete Interview History (Attended, Passed & Not Passed) */}
+            {/* TAB 3: Complete Interview & Recall History */}
             {modalTab === 'history' && (
               <div className="mt-5 space-y-4">
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-center">
                     <div className="text-[10px] font-bold uppercase text-neutral-500">
-                      Total Attended
+                      Interviews
                     </div>
                     <div className="mt-1 text-xl font-extrabold text-black">
                       {liveSelected.interviewCount || liveSelected.interviewHistory?.length || 0}
@@ -923,14 +989,57 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                       {(liveSelected.interviewHistory || []).filter((i) => i.outcome === 'failed').length}
                     </div>
                   </div>
+                  <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-center">
+                    <div className="text-[10px] font-bold uppercase text-violet-700">
+                      Recalled
+                    </div>
+                    <div className="mt-1 text-xl font-extrabold text-violet-900">
+                      {liveSelected.recallCount || liveSelected.recallHistory?.length || 0}
+                    </div>
+                  </div>
                 </div>
 
+                {/* Recall History List */}
+                {liveSelected.recallHistory && liveSelected.recallHistory.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-violet-700">
+                      Recall History ({liveSelected.recallHistory.length})
+                    </div>
+                    {liveSelected.recallHistory.map((rec, idx) => (
+                      <div
+                        key={`${rec.recalledAt}_${idx}`}
+                        className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/40 px-4 py-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-black">
+                            Recall #{(liveSelected.recallHistory?.length || 0) - idx} — {rec.companyName}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-neutral-500">
+                            {new Date(rec.recalledAt).toLocaleString('en-US')} • by {rec.recalledBy}
+                          </div>
+                          <div className="mt-1 text-[11px] text-violet-900">
+                            <strong>Recall Remark:</strong> {rec.reason}
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-violet-600 bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-900">
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Recalled</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Interview History List */}
                 {!liveSelected.interviewHistory || liveSelected.interviewHistory.length === 0 ? (
                   <div className="rounded-2xl border border-neutral-200 p-8 text-center text-xs text-neutral-500">
                     No completed interview history yet.
                   </div>
                 ) : (
                   <div className="space-y-2.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                      Interview History ({liveSelected.interviewHistory.length})
+                    </div>
                     {liveSelected.interviewHistory.map((item, idx) => (
                       <div
                         key={`${item.recordedAt}_${idx}`}
@@ -1057,6 +1166,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                         ? 'border-neutral-200 bg-neutral-50 opacity-65'
                         : liveStage === 'cv_accepted' ||
                           liveStage === 'interview_failed' ||
+                          liveStage === 'recalled' ||
                           liveStage === 'interview'
                         ? 'border-black bg-white'
                         : 'border-neutral-200 bg-neutral-50'
@@ -1242,7 +1352,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                           </button>
                         </div>
 
-                        {/* Option B: Did Not Pass -> Returns to Step 1 with interview history */}
+                        {/* Option B: Did Not Pass -> Returns to Step 1 with interview history & emails reason */}
                         <div className="flex flex-wrap items-end justify-between gap-3">
                           <div className="flex-1 min-w-[200px]">
                             <div className="text-xs font-bold text-amber-800">
@@ -1252,7 +1362,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                               type="text"
                               value={failRemark}
                               onChange={(e) => setFailRemark(e.target.value)}
-                              placeholder="Optional remark (saved in history)"
+                              placeholder="Reason for not passing (sent in applicant's email & saved in history)"
                               className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-black focus:outline-none"
                             />
                           </div>
@@ -1263,10 +1373,47 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                             className="inline-flex items-center gap-1.5 rounded-full border border-amber-600 bg-amber-50 px-5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
                           >
                             {failingInterview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            <span>Mark Not Passed</span>
+                            <span>Mark Not Passed &amp; Email</span>
                           </button>
                         </div>
                       </>
+                    )}
+
+                    {/* Recall Option (Available ONLY when applicant is currently Step 3 Hired — e.g. within 3-Month Guarantee) */}
+                    {liveStage === 'hired' && (
+                      <div className="mt-3 border-t border-neutral-200 pt-4">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <div className="flex-1 min-w-[200px]">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-violet-800">
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Recall Placement (3-Month Guarantee) → Return to Step 1</span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-neutral-500">
+                              Recalls the hired barber back to Stage 1 Active Pool and sends the recall reason to their Gmail.
+                            </p>
+                            <input
+                              type="text"
+                              value={recallReason}
+                              onChange={(e) => setRecallReason(e.target.value)}
+                              placeholder="Enter recall reason / remark (required)"
+                              className="mt-1.5 w-full rounded-lg border border-violet-300 bg-white px-3 py-2 text-xs text-black focus:border-violet-700 focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleRecallApplicant}
+                            disabled={recalling}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-violet-700 bg-violet-50 px-5 py-2 text-xs font-bold text-violet-900 hover:bg-violet-100 disabled:opacity-40 cursor-pointer"
+                          >
+                            {recalling ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            )}
+                            <span>Recall &amp; Email</span>
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}

@@ -55,7 +55,7 @@ service cloud.firestore {
     //   - answers: map (required, max 50 keys; admin-editable)
     //   - answerLabels: map (required, max 50 keys, immutable)
     //   - answerTypes: map (optional, max 50 keys, immutable)
-    //   - status: string (required, enum: pending|cv_accepted|approved|interview|interview_failed|hired|placed|rejected; must be 'pending' on create)
+    //   - status: string (required, enum: pending|cv_accepted|approved|interview|interview_failed|recalled|hired|placed|rejected; must be 'pending' on create)
     //   - grade: null | string (required, null or enum: A|B|C; must be null on create)
     //   - submittedAt: string (required, ISO 8601 date string, max 64 chars, immutable)
     //   - approvedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
@@ -68,6 +68,9 @@ service cloud.firestore {
     //   - placedAt: string (optional, ISO 8601 date string, max 64 chars; admin-only)
     //   - placedCompany: string (optional, 1..200 chars; admin-only)
     //   - hiredEmailSent: bool (optional; admin-only)
+    //   - recallCount: int (optional, 0..100; admin-only)
+    //   - recallHistory: list (optional, max 50 RecallHistoryItem maps; admin-only)
+    //   - lastRecallReason: string (optional, 0..1000 chars; admin-only)
     //   - banned: bool (optional; admin-only)
     //   - banReason: string (optional, 0..500 chars; admin-only)
     //
@@ -327,6 +330,7 @@ service cloud.firestore {
           'interview', 'interviewEmailSent',
           'interviewCount', 'interviewHistory', 'lastInterviewRemark',
           'placedAt', 'placedCompany', 'hiredEmailSent',
+          'recallCount', 'recallHistory', 'lastRecallReason',
           'banned', 'banReason'
         ]) &&
         hasRequiredFields([
@@ -344,7 +348,7 @@ service cloud.firestore {
         (!('answerTypes' in data) || (data.answerTypes is map && data.answerTypes.size() <= 50)) &&
         data.status in [
           'pending', 'cv_accepted', 'approved', 'interview',
-          'interview_failed', 'hired', 'placed', 'rejected'
+          'interview_failed', 'recalled', 'hired', 'placed', 'rejected'
         ] &&
         (data.grade == null || data.grade in ['A', 'B', 'C']) &&
         isValidDateString(data.submittedAt) &&
@@ -358,6 +362,9 @@ service cloud.firestore {
         (!('placedAt' in data) || isValidDateString(data.placedAt)) &&
         (!('placedCompany' in data) || isStringInRange(data.placedCompany, 1, 200)) &&
         (!('hiredEmailSent' in data) || data.hiredEmailSent is bool) &&
+        (!('recallCount' in data) || (data.recallCount is int && data.recallCount >= 0 && data.recallCount <= 100)) &&
+        (!('recallHistory' in data) || isValidList(data.recallHistory, 50)) &&
+        (!('lastRecallReason' in data) || isStringInRange(data.lastRecallReason, 0, 1000)) &&
         (!('banned' in data) || data.banned is bool) &&
         (!('banReason' in data) || isStringInRange(data.banReason, 0, 500));
     }
@@ -469,13 +476,16 @@ service cloud.firestore {
         !('placedAt' in request.resource.data) &&
         !('placedCompany' in request.resource.data) &&
         !('hiredEmailSent' in request.resource.data) &&
+        !('recallCount' in request.resource.data) &&
+        !('recallHistory' in request.resource.data) &&
+        !('lastRecallReason' in request.resource.data) &&
         !('banned' in request.resource.data) &&
         !('banReason' in request.resource.data) &&
         isValidApplication(request.resource.data, uid);
 
       // Update:
       //  - Owner (when not banned) can ONLY update their own profilePhotoUrl
-      //  - Admin/Super Admin can update editable applicant info, 3-stage workflow, grading, and ban fields
+      //  - Admin/Super Admin can update editable applicant info, 3-stage workflow, grading, recall, and ban fields
       allow update: if (
           isOwner(uid) &&
           isDocOwner() &&
@@ -490,6 +500,7 @@ service cloud.firestore {
             'interview', 'interviewEmailSent',
             'interviewCount', 'interviewHistory', 'lastInterviewRemark',
             'placedAt', 'placedCompany', 'hiredEmailSent',
+            'recallCount', 'recallHistory', 'lastRecallReason',
             'banned', 'banReason'
           ]) &&
           isValidApplication(request.resource.data, uid)
@@ -502,6 +513,7 @@ service cloud.firestore {
             'approvedAt', 'approvalEmailSent', 'interviewEmailSent',
             'interviewCount', 'interviewHistory', 'lastInterviewRemark',
             'placedAt', 'placedCompany', 'hiredEmailSent',
+            'recallCount', 'recallHistory', 'lastRecallReason',
             'banned', 'banReason'
           ]) &&
           areImmutableFieldsUnchanged([

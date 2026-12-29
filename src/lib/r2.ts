@@ -233,6 +233,16 @@ export async function sendInterviewFailedEmail(params: {
   return dispatchStageEmail({ type: 'interview_failed', ...params });
 }
 
+export async function sendRecalledEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  adminEmail?: string;
+  companyName?: string;
+  remark?: string;
+}): Promise<SendEmailResult> {
+  return dispatchStageEmail({ type: 'recalled', ...params });
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

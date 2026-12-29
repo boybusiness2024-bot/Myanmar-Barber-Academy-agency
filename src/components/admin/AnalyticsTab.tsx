@@ -77,6 +77,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
     'Interview Time',
     'Interviews Attended',
     'Last Interview Remark',
+    'Recall Count',
+    'Last Recall Reason',
     'Hired Company',
     'Banned',
   ];
@@ -88,6 +90,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
         ? 'Stage 3: Hired'
         : stage === 'interview'
         ? 'Stage 2: Interview'
+        : stage === 'recalled'
+        ? 'Stage 1 (Recalled)'
         : stage === 'interview_failed'
         ? 'Stage 1 (Interview Not Passed)'
         : stage === 'cv_accepted'
@@ -109,6 +113,8 @@ function buildCsvContent(apps: ApplicationRecord[]): string {
       app.interview ? `${app.interview.startTime} - ${app.interview.endTime}` : '',
       app.interviewCount || app.interviewHistory?.length || 0,
       app.lastInterviewRemark || '',
+      app.recallCount || app.recallHistory?.length || 0,
+      app.lastRecallReason || '',
       app.placedCompany || '',
       app.banned ? 'Yes' : 'No',
     ]
@@ -185,10 +191,13 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
     const pending = filteredApps.filter((a) => normalizeStage(a.status) === 'pending').length;
     const stage1 = filteredApps.filter((a) => {
       const st = normalizeStage(a.status);
-      return st === 'cv_accepted' || st === 'interview_failed';
+      return st === 'cv_accepted' || st === 'interview_failed' || st === 'recalled';
     }).length;
     const failedInterviews = filteredApps.filter(
       (a) => normalizeStage(a.status) === 'interview_failed'
+    ).length;
+    const recalledCount = filteredApps.filter(
+      (a) => normalizeStage(a.status) === 'recalled'
     ).length;
     const stage2 = filteredApps.filter((a) => normalizeStage(a.status) === 'interview').length;
     const stage3 = filteredApps.filter((a) => normalizeStage(a.status) === 'hired').length;
@@ -205,6 +214,7 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
       pending,
       stage1,
       failedInterviews,
+      recalledCount,
       stage2,
       stage3,
       unplaced,
@@ -563,7 +573,7 @@ export function AnalyticsTab({ applications }: AnalyticsTabProps) {
           </div>
           <div className="mt-3 text-3xl font-extrabold text-black">{stats.stage1}</div>
           <div className="mt-1 text-[11px] text-neutral-500">
-            Not Passed: {stats.failedInterviews}
+            Not Passed: {stats.failedInterviews} • Recalled: {stats.recalledCount}
           </div>
         </div>
 

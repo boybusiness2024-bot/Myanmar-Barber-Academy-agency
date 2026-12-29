@@ -117,9 +117,17 @@ export type ApplicationStatus =
   | 'approved'
   | 'interview'
   | 'interview_failed'
+  | 'recalled'
   | 'hired'
   | 'placed'
   | 'rejected';
+
+export interface RecallHistoryItem {
+  companyName: string;
+  reason: string;
+  recalledAt: string;
+  recalledBy: string;
+}
 
 export interface InterviewHistoryItem {
   companyName: string;
@@ -168,6 +176,9 @@ export interface ApplicationRecord {
   placedAt?: string;
   placedCompany?: string;
   hiredEmailSent?: boolean;
+  recallCount?: number;
+  recallHistory?: RecallHistoryItem[];
+  lastRecallReason?: string;
   banned?: boolean;
   banReason?: string;
 }

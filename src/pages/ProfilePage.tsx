@@ -16,6 +16,7 @@ import {
   KeyRound,
   Loader2,
   Mail,
+  RotateCcw,
   Save,
   Settings,
   User as UserIcon,
@@ -174,12 +175,14 @@ export function ProfilePage() {
       ? 3
       : stage === 'interview'
       ? 2
-      : stage === 'cv_accepted' || stage === 'interview_failed'
+      : stage === 'cv_accepted' || stage === 'interview_failed' || stage === 'recalled'
       ? 1
       : 0;
 
   const history = myApp?.interviewHistory || [];
+  const recallHistory = myApp?.recallHistory || [];
   const totalInterviews = myApp?.interviewCount || history.length;
+  const totalRecalls = myApp?.recallCount || recallHistory.length;
   const passedCount = history.filter((h) => h.outcome === 'passed').length;
   const failedCount = history.filter((h) => h.outcome === 'failed').length;
 
@@ -243,6 +246,11 @@ export function ProfilePage() {
                         Not Passed: {failedCount}
                       </span>
                     )}
+                    {totalRecalls > 0 && (
+                      <span className="rounded-full border border-violet-500 bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
+                        Recalled: {totalRecalls}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -289,6 +297,8 @@ export function ProfilePage() {
                         ? 'Congratulations — You Have Been Hired!'
                         : stage === 'interview'
                         ? 'Step 2: Upcoming Interview Scheduled'
+                        : stage === 'recalled'
+                        ? 'Step 1: Placement Recalled — Ready for New Placement'
                         : stage === 'interview_failed'
                         ? 'Step 1: Active for Next Interview'
                         : stage === 'cv_accepted'
@@ -301,6 +311,8 @@ export function ProfilePage() {
                       ? 'Step 3 — Hired'
                       : stage === 'interview'
                       ? 'Step 2 — Interview'
+                      : stage === 'recalled'
+                      ? 'Step 1 — Recalled'
                       : stage === 'interview_failed'
                       ? 'Step 1 — Ready for Re-Interview'
                       : stage === 'cv_accepted'
@@ -357,6 +369,15 @@ export function ProfilePage() {
                   <div className="mt-3.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
                     Your recent interview was not passed. Your CV remains active in{' '}
                     <strong>Step 1</strong> for upcoming barbershop interviews.
+                    {myApp.lastInterviewRemark ? ` Reason: ${myApp.lastInterviewRemark}` : ''}
+                  </div>
+                )}
+
+                {stage === 'recalled' && (
+                  <div className="mt-3.5 rounded-xl border border-violet-300 bg-violet-50 px-3.5 py-2.5 text-xs font-medium text-violet-900">
+                    <strong>Placement Recalled:</strong> Your previous placement has been recalled and you are back in{' '}
+                    <strong>Step 1 (Active Pool)</strong> for a new barbershop match.
+                    {myApp.lastRecallReason ? ` Remark: ${myApp.lastRecallReason}` : ''}
                   </div>
                 )}
               </section>
@@ -408,6 +429,43 @@ export function ProfilePage() {
                       )}
                     </div>
                   </div>
+                </div>
+              </section>
+            )}
+
+            {/* Recall History (if any) */}
+            {recallHistory.length > 0 && (
+              <section className="card-elevated rounded-2xl p-5">
+                <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                  <div className="flex items-center gap-2">
+                    <RotateCcw className="h-4 w-4 text-violet-700" />
+                    <h2 className="text-sm font-bold text-black">
+                      Recall History ({recallHistory.length})
+                    </h2>
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2.5">
+                  {recallHistory.map((rec, idx) => (
+                    <div
+                      key={`${rec.recalledAt}_${idx}`}
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/40 px-4 py-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-black">
+                          Recall #{recallHistory.length - idx} — {rec.companyName}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-neutral-500">
+                          {formatDateTime(rec.recalledAt)}
+                        </div>
+                        <div className="mt-1 text-[11px] text-violet-900">
+                          <strong>Remark:</strong> {rec.reason}
+                        </div>
+                      </div>
+                      <span className="rounded-full border border-violet-600 bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-900">
+                        Recalled
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </section>
             )}
