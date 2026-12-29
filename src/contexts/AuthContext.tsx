@@ -84,8 +84,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => {
     try {
-      const raw = sessionStorage.getItem(ADMIN_SESSION_KEY);
-      return raw ? (JSON.parse(raw) as AdminSession) : null;
+      const raw =
+        localStorage.getItem(ADMIN_SESSION_KEY) ||
+        sessionStorage.getItem(ADMIN_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as AdminSession;
+      // Migrate any legacy sessionStorage session into localStorage so refreshes & new tabs stay signed in
+      localStorage.setItem(ADMIN_SESSION_KEY, raw);
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      return parsed;
     } catch {
       return null;
     }
@@ -225,12 +232,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const persistAdminSession = (session: AdminSession | null) => {
     setAdminSession(session);
     try {
-      // Remove any legacy localStorage admin session from earlier versions
-      localStorage.removeItem(ADMIN_SESSION_KEY);
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
       if (session) {
-        sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+        localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
       } else {
-        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+        localStorage.removeItem(ADMIN_SESSION_KEY);
       }
     } catch {
       // ignore storage errors
@@ -238,9 +244,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Real-time permission sync for Common Admins:
-  // If Super Admin grants, removes, or disables an Admin, reflect it live immediately.
+  // Wait until Auth finishes restoring on page refresh before verifying access,
+  // so a refresh NEVER falsely logs out a signed-in Admin.
   useEffect(() => {
-    if (!adminSession || adminSession.role === 'super_admin' || !adminSession.email) {
+    if (
+      loading ||
+      !adminSession ||
+      adminSession.role === 'super_admin' ||
+      !adminSession.email ||
+      !auth?.currentUser
+    ) {
       return;
     }
     const unsub = subscribeAdminEmailAccess(adminSession.email, (latest) => {
@@ -271,7 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminSession?.role, adminSession?.email]);
+  }, [loading, user?.uid, adminSession?.role, adminSession?.email]);
 
   const loginAdminWithCredentials = async (
     username: string,

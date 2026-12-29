@@ -13,18 +13,13 @@ export const ADMIN_GOOGLE_EMAIL_KEY = 'mba_admin_google_email';
 
 export function saveAdminGoogleToken(accessToken: string, email: string) {
   try {
-    sessionStorage.setItem(ADMIN_GOOGLE_TOKEN_KEY, accessToken);
-    sessionStorage.setItem(
-      ADMIN_GOOGLE_TOKEN_EXP_KEY,
-      String(Date.now() + 50 * 60 * 1000)
-    );
-    sessionStorage.setItem(ADMIN_GOOGLE_EMAIL_KEY, email.toLowerCase());
+    const exp = String(Date.now() + 50 * 60 * 1000);
+    localStorage.setItem(ADMIN_GOOGLE_TOKEN_KEY, accessToken);
+    localStorage.setItem(ADMIN_GOOGLE_TOKEN_EXP_KEY, exp);
+    localStorage.setItem(ADMIN_GOOGLE_EMAIL_KEY, email.toLowerCase());
     // Also share with Analytics export cache so Drive/Sheets need zero extra popups
-    sessionStorage.setItem('mba_google_export_token', accessToken);
-    sessionStorage.setItem(
-      'mba_google_export_token_exp',
-      String(Date.now() + 50 * 60 * 1000)
-    );
+    localStorage.setItem('mba_google_export_token', accessToken);
+    localStorage.setItem('mba_google_export_token_exp', exp);
   } catch {
     // ignore storage errors
   }
@@ -32,9 +27,18 @@ export function saveAdminGoogleToken(accessToken: string, email: string) {
 
 export function getAdminGoogleToken(): { token: string; email: string } | null {
   try {
-    const token = sessionStorage.getItem(ADMIN_GOOGLE_TOKEN_KEY);
-    const exp = Number(sessionStorage.getItem(ADMIN_GOOGLE_TOKEN_EXP_KEY) || '0');
-    const email = sessionStorage.getItem(ADMIN_GOOGLE_EMAIL_KEY) || '';
+    const token =
+      localStorage.getItem(ADMIN_GOOGLE_TOKEN_KEY) ||
+      sessionStorage.getItem(ADMIN_GOOGLE_TOKEN_KEY);
+    const exp = Number(
+      localStorage.getItem(ADMIN_GOOGLE_TOKEN_EXP_KEY) ||
+        sessionStorage.getItem(ADMIN_GOOGLE_TOKEN_EXP_KEY) ||
+        '0'
+    );
+    const email =
+      localStorage.getItem(ADMIN_GOOGLE_EMAIL_KEY) ||
+      sessionStorage.getItem(ADMIN_GOOGLE_EMAIL_KEY) ||
+      '';
     if (token && email && Date.now() < exp) {
       return { token, email };
     }
@@ -46,6 +50,11 @@ export function getAdminGoogleToken(): { token: string; email: string } | null {
 
 export function clearAdminGoogleToken() {
   try {
+    localStorage.removeItem(ADMIN_GOOGLE_TOKEN_KEY);
+    localStorage.removeItem(ADMIN_GOOGLE_TOKEN_EXP_KEY);
+    localStorage.removeItem(ADMIN_GOOGLE_EMAIL_KEY);
+    localStorage.removeItem('mba_google_export_token');
+    localStorage.removeItem('mba_google_export_token_exp');
     sessionStorage.removeItem(ADMIN_GOOGLE_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_GOOGLE_TOKEN_EXP_KEY);
     sessionStorage.removeItem(ADMIN_GOOGLE_EMAIL_KEY);

@@ -20,7 +20,8 @@ import { toSafeErrorMessage } from '../../lib/errors';
 
 export function AdminLoginPage() {
   const {
-    logoutAdmin,
+    adminSession,
+    loading: authLoading,
     loginAdminWithCredentials,
     loginSuperAdminWithGoogle,
   } = useAuth();
@@ -46,12 +47,12 @@ export function AdminLoginPage() {
   const [newResetPassword, setNewResetPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
 
-  // Always require explicit Admin authentication when opening /admin/login
-  // so no stale session or empty dashboard preview is ever shown to visitors
+  // If already signed in as Admin/Super Admin, go straight to the dashboard on refresh/revisit
   useEffect(() => {
-    logoutAdmin();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!authLoading && adminSession) {
+      navigate('/admin', { replace: true });
+    }
+  }, [authLoading, adminSession, navigate]);
 
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -35,7 +35,7 @@ import { AdminProfileTab } from '../../components/admin/AdminProfileTab';
 type TabKey = 'analytics' | 'applicants' | 'form' | 'logo' | 'admins' | 'profile';
 
 export function AdminDashboardPage() {
-  const { adminSession, logoutAdmin, hasPermission } = useAuth();
+  const { adminSession, loading: authLoading, logoutAdmin, hasPermission } = useAuth();
   const navigate = useNavigate();
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
@@ -67,10 +67,10 @@ export function AdminDashboardPage() {
   );
 
   useEffect(() => {
-    if (!adminSession) {
+    if (!authLoading && !adminSession) {
       navigate('/admin/login', { replace: true });
     }
-  }, [adminSession, navigate]);
+  }, [authLoading, adminSession, navigate]);
 
   useEffect(() => {
     if (allowedNav.length > 0 && !allowedNav.some((i) => i.key === activeTab)) {
@@ -79,7 +79,7 @@ export function AdminDashboardPage() {
   }, [allowedNav, activeTab]);
 
   useEffect(() => {
-    if (!adminSession) return;
+    if (authLoading || !adminSession) return;
     setDataError('');
     const unsubApps = subscribeAllApplications(
       (list) => {
@@ -99,7 +99,15 @@ export function AdminDashboardPage() {
       unsubFields();
       unsubSettings();
     };
-  }, [adminSession]);
+  }, [authLoading, adminSession]);
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm font-medium text-neutral-500">
+        Loading...
+      </div>
+    );
+  }
 
   if (!adminSession) return null;
 
