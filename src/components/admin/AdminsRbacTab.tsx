@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   Shield,
@@ -10,8 +12,12 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { generateId } from '../../lib/crypto';
 import { toSafeErrorMessage } from '../../lib/errors';
-import { provisionAdminEmailPasswordAuth } from '../../lib/firebase';
-import { sendAdminAppointedEmail } from '../../lib/r2';
+import { auth, provisionAdminEmailPasswordAuth } from '../../lib/firebase';
+import {
+  resetAdminPasswordOnServer,
+  sendAdminAppointedEmail,
+  sendAdminPasswordResetEmail,
+} from '../../lib/r2';
 import {
   createAdminAccount,
   deleteAdminAccount,
@@ -41,6 +47,8 @@ export function AdminsRbacTab() {
   const [syncing, setSyncing] = useState(false);
   const [resetId, setResetId] = useState<string | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -130,8 +138,18 @@ export function AdminsRbacTab() {
         cleanPassword
       );
 
-      // Provision Firebase Email/Password auth so Admin can sign in with Username/Email + Password too!
-      await provisionAdminEmailPasswordAuth(cleanEmail, cleanPassword);
+      // Provision Email/Password login so Admin can sign in with Username/Email + Password too!
+      const provisioned = await provisionAdminEmailPasswordAuth(cleanEmail, cleanPassword);
+      if (!provisioned && auth?.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => '');
+        if (idToken) {
+          await resetAdminPasswordOnServer({
+            targetEmail: cleanEmail,
+            newPassword: cleanPassword,
+            idToken,
+          }).catch(() => {});
+        }
+      }
 
       const permLabels = ALL_ADMIN_PERMISSIONS.filter((p) =>
         selectedPerms.includes(p.key)
@@ -198,19 +216,64 @@ export function AdminsRbacTab() {
     }
   };
 
-  const handleResetAdminPassword = async (id: string) => {
-    if (resetPasswordVal.trim().length < 6) {
+  const handleResetAdminPassword = async (admin: AdminAccount) => {
+    const newPwd = resetPasswordVal.trim();
+    if (newPwd.length < 6) {
       setError('New password must be at least 6 characters.');
       return;
     }
+    if (!admin.email) {
+      setError('This admin does not have a Gmail address linked.');
+      return;
+    }
+    if (!auth?.currentUser) {
+      setError('Please sign in with the Super Admin Gmail account first to reset an admin password.');
+      return;
+    }
+
     setError('');
+    setNotice('');
+    setResetting(true);
     try {
-      await updateAdminAccount(id, {}, resetPasswordVal.trim());
+      const idToken = await auth.currentUser.getIdToken();
+      const serverRes = await resetAdminPasswordOnServer({
+        targetEmail: admin.email,
+        newPassword: newPwd,
+        idToken,
+      });
+
+      if (!serverRes.ok) {
+        setError(
+          serverRes.error ||
+            'Could not update login password. Please sign in with Super Admin Gmail and try again.'
+        );
+        return;
+      }
+
+      // Keep Firestore record in sync
+      await updateAdminAccount(admin.id, {}, newPwd);
+
+      // Notify the Admin via Gmail with their new password
+      const emailRes = await sendAdminPasswordResetEmail({
+        toEmail: admin.email,
+        applicantName: admin.displayName,
+        adminEmail: adminSession?.email,
+        adminUsername: admin.username,
+        adminPassword: newPwd,
+      });
+
       setResetId(null);
       setResetPasswordVal('');
-      setNotice('Admin password updated successfully.');
+      setShowResetPassword(false);
+      setNotice(
+        emailRes.sent
+          ? `Password reset for "${admin.displayName}" and notification email sent to ${admin.email}.`
+          : `Password reset for "${admin.displayName}". (${emailRes.message})`
+      );
     } catch (err) {
       setError(toSafeErrorMessage(err, 'Connection error while resetting password.'));
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -480,19 +543,35 @@ export function AdminsRbacTab() {
 
               {resetId === adm.id && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
-                  <input
-                    type="password"
-                    value={resetPasswordVal}
-                    onChange={(e) => setResetPasswordVal(e.target.value)}
-                    placeholder="Enter new password (min 6 chars)"
-                    className="flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-black"
-                  />
+                  <div className="relative flex-1 min-w-[200px]">
+                    <input
+                      type={showResetPassword ? 'text' : 'password'}
+                      value={resetPasswordVal}
+                      onChange={(e) => setResetPasswordVal(e.target.value)}
+                      placeholder="Enter new password (min 6 chars)"
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 pr-9 text-xs text-black"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-black cursor-pointer"
+                      aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showResetPassword ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => handleResetAdminPassword(adm.id)}
-                    className="rounded-full bg-black px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    disabled={resetting}
+                    onClick={() => handleResetAdminPassword(adm)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
                   >
-                    Save Password
+                    {resetting && <Loader2 className="h-3 w-3 animate-spin" />}
+                    <span>Save &amp; Email Password</span>
                   </button>
                 </div>
               )}

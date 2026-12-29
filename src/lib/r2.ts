@@ -271,6 +271,57 @@ export async function sendAdminAppointedEmail(params: {
   return dispatchStageEmail({ type: 'admin_appointed', ...params });
 }
 
+export async function sendAdminPasswordResetEmail(params: {
+  toEmail: string;
+  applicantName: string;
+  adminEmail?: string;
+  adminUsername?: string;
+  adminPassword: string;
+}): Promise<SendEmailResult> {
+  return dispatchStageEmail({ type: 'admin_password_reset', ...params });
+}
+
+export interface ResetAdminPasswordResult {
+  ok: boolean;
+  code?: string;
+  error?: string;
+}
+
+export async function resetAdminPasswordOnServer(params: {
+  targetEmail: string;
+  newPassword: string;
+  idToken: string;
+}): Promise<ResetAdminPasswordResult> {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/reset-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.idToken}`,
+      },
+      body: JSON.stringify({
+        email: params.targetEmail.trim().toLowerCase(),
+        newPassword: params.newPassword,
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as ResetAdminPasswordResult;
+    if (!res.ok) {
+      return {
+        ok: false,
+        code: data.code,
+        error: data.error || 'Could not reset admin password right now.',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Connection error while updating admin password.',
+    };
+  }
+}
+
 export async function sendPasswordResetCodeEmail(params: {
   toEmail: string;
   applicantName: string;

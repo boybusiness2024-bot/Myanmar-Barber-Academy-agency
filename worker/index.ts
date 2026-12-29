@@ -6,6 +6,124 @@ interface Env {
   GMAIL_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+  SUPER_ADMIN_EMAIL?: string;
+}
+
+interface ServiceAccountJson {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlEncodeString(str: string): string {
+  return base64UrlEncodeBytes(new TextEncoder().encode(str));
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const cleaned = pem
+    .replace(/\\n/g, '\n')
+    .replace(/-----BEGIN PRIVATE KEY-----/, '')
+    .replace(/-----END PRIVATE KEY-----/, '')
+    .replace(/\s+/g, '');
+  const binary = atob(cleaned);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function getGoogleAdminAccessToken(sa: ServiceAccountJson): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncodeString(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = base64UrlEncodeString(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/identitytoolkit',
+      aud: 'https://oauth2.googleapis.com/token',
+      exp: now + 3600,
+      iat: now,
+    })
+  );
+  const signingInput = `${header}.${claim}`;
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToArrayBuffer(sa.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    cryptoKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt,
+    }),
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error('Failed to obtain admin token.');
+  }
+  const tokenData = (await tokenRes.json()) as { access_token?: string };
+  if (!tokenData.access_token) {
+    throw new Error('Missing access token.');
+  }
+  return tokenData.access_token;
+}
+
+async function verifySuperAdminCaller(
+  request: Request,
+  env: Env,
+  adminToken: string,
+  projectId: string
+): Promise<boolean> {
+  const authHeader = request.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) return false;
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) return false;
+
+  const superAdminEmail = (
+    env.SUPER_ADMIN_EMAIL || 'lindeveloper1@gmail.com'
+  ).toLowerCase();
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!res.ok) return false;
+
+  const data = (await res.json()) as {
+    users?: Array<{ email?: string; emailVerified?: boolean }>;
+  };
+  const caller = data.users?.[0];
+  if (!caller?.email) return false;
+  return caller.email.toLowerCase() === superAdminEmail && caller.emailVerified === true;
 }
 
 const ALLOWED_FOLDERS = new Set(['logos', 'profiles', 'attachments']);
@@ -90,6 +208,7 @@ interface EmailPayload {
     | 'banned'
     | 'unbanned'
     | 'admin_appointed'
+    | 'admin_password_reset'
     | 'hired'
     | 'password_reset';
   toEmail?: string;
@@ -244,6 +363,43 @@ function buildEmailContent(payload: EmailPayload): { subject: string; html: stri
             <strong>How to Sign In:</strong><br/>
             1. Click the button below to open the Admin Portal.<br/>
             2. Tap <strong>&ldquo;Sign In with Gmail (Admin &amp; Super Admin)&rdquo;</strong> and select <strong>${escapeHtml(payload.toEmail)}</strong>.
+          </div>
+          <a href="${AGENCY_ADMIN_LOGIN_URL}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 24px; border-radius: 9999px;">
+            Open Admin Portal →
+          </a>
+          <p style="font-size: 12px; color: #737373; margin: 16px 0 0 0; line-height: 1.5;">
+            Direct Link: <a href="${AGENCY_ADMIN_LOGIN_URL}" style="color: #0a0a0a; text-decoration: underline;">${AGENCY_ADMIN_LOGIN_URL}</a>
+          </p>
+        </div>
+      `,
+    };
+  }
+
+  if (type === 'admin_password_reset') {
+    const uname = escapeHtml(payload.adminUsername || '');
+    const pwd = escapeHtml(payload.adminPassword || '');
+    return {
+      subject: 'Your Admin Password Has Been Reset | Myanmar Barber Academy Agency',
+      html: `
+        <div style="font-family: Inter, Arial, sans-serif; background: #ffffff; color: #0a0a0a; padding: 32px; max-width: 580px; margin: 0 auto; border: 1px solid #e5e5e5; border-radius: 14px;">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #737373;">Myanmar Barber Academy Agency</div>
+          <h2 style="margin: 8px 0 16px 0; font-size: 22px; color: #0a0a0a;">Your Admin Password Has Been Changed</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #262626; margin: 0 0 18px 0;">
+            Hello <strong>${name}</strong>,<br/>
+            The Super Admin has reset your password for the <strong>Myanmar Barber Academy Agency</strong> Admin Portal. Please use the new password below to sign in:
+          </p>
+          <div style="background: #fafafa; border: 1px solid #e5e5e5; border-left: 4px solid #0a0a0a; border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+              <tr><td style="padding: 6px 0; color: #737373; width: 140px;">Email:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${escapeHtml(payload.toEmail)}</td></tr>
+              ${uname ? `<tr><td style="padding: 6px 0; color: #737373;">Username:</td><td style="padding: 6px 0; font-weight: 700; color: #0a0a0a;">${uname}</td></tr>` : ''}
+              <tr><td style="padding: 6px 0; color: #737373;">New Password:</td><td style="padding: 6px 0; font-weight: 800; font-size: 16px; color: #0a0a0a; letter-spacing: 0.03em;">${pwd}</td></tr>
+            </table>
+          </div>
+          <div style="background: #f5f5f5; border-radius: 10px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px; color: #262626; line-height: 1.6;">
+            <strong>How to Sign In:</strong><br/>
+            1. Open the Admin Portal using the button below.<br/>
+            2. Enter your Username or Email and the new password above.<br/>
+            3. You can change this password anytime later inside <strong>My Profile &amp; Password</strong>.
           </div>
           <a href="${AGENCY_ADMIN_LOGIN_URL}" style="display: inline-block; background: #0a0a0a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 24px; border-radius: 9999px;">
             Open Admin Portal →
@@ -551,6 +707,140 @@ export default {
         return withSecurityHeaders(
           Response.json(
             { error: 'Connection error while sending email.' },
+            { status: 500 }
+          )
+        );
+      }
+    }
+
+    // 3b. Super Admin Password Reset Endpoint (updates actual login password via Admin API)
+    if (url.pathname === '/api/admin/reset-password' && request.method === 'POST') {
+      if (!isSameOriginRequest(request, url)) {
+        return withSecurityHeaders(
+          Response.json({ error: 'Forbidden request.' }, { status: 403 })
+        );
+      }
+
+      if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        return withSecurityHeaders(
+          Response.json(
+            {
+              ok: false,
+              code: 'ADMIN_SDK_NOT_CONFIGURED',
+              error:
+                'Server password reset is not configured yet. Please complete the one-time server configuration.',
+            },
+            { status: 503 }
+          )
+        );
+      }
+
+      try {
+        const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountJson;
+        const adminToken = await getGoogleAdminAccessToken(sa);
+        const isAllowed = await verifySuperAdminCaller(request, env, adminToken, sa.project_id);
+        if (!isAllowed) {
+          return withSecurityHeaders(
+            Response.json(
+              {
+                ok: false,
+                error:
+                  'Please sign in with the Super Admin Gmail account to reset an admin password.',
+              },
+              { status: 403 }
+            )
+          );
+        }
+
+        const body = (await request.json()) as {
+          email?: string;
+          newPassword?: string;
+        };
+        const targetEmail = (body.email || '').trim().toLowerCase();
+        const newPassword = (body.newPassword || '').trim();
+
+        if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+          return withSecurityHeaders(
+            Response.json({ ok: false, error: 'Invalid admin email.' }, { status: 400 })
+          );
+        }
+        if (newPassword.length < 6) {
+          return withSecurityHeaders(
+            Response.json(
+              { ok: false, error: 'New password must be at least 6 characters.' },
+              { status: 400 }
+            )
+          );
+        }
+
+        const base = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}`;
+
+        // 1. Lookup existing auth account by email
+        const lookupRes = await fetch(`${base}/accounts:lookup`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email: [targetEmail] }),
+        });
+
+        const lookupData = (await lookupRes.json().catch(() => ({}))) as {
+          users?: Array<{ localId?: string }>;
+        };
+        const localId = lookupData.users?.[0]?.localId;
+
+        if (localId) {
+          // 2a. Update password on existing account (works for Google-only AND Email/Password accounts!)
+          const updateRes = await fetch(`${base}/accounts:update`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              localId,
+              password: newPassword,
+              returnSecureToken: false,
+            }),
+          });
+          if (!updateRes.ok) {
+            return withSecurityHeaders(
+              Response.json(
+                { ok: false, error: 'Could not update password. Please try again.' },
+                { status: 502 }
+              )
+            );
+          }
+          return withSecurityHeaders(Response.json({ ok: true, updated: true }));
+        }
+
+        // 2b. Create auth account if not yet registered
+        const createRes = await fetch(`${base}/accounts`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            email: targetEmail,
+            password: newPassword,
+            emailVerified: true,
+          }),
+        });
+        if (!createRes.ok) {
+          return withSecurityHeaders(
+            Response.json(
+              { ok: false, error: 'Could not set password for this admin account.' },
+              { status: 502 }
+            )
+          );
+        }
+        return withSecurityHeaders(Response.json({ ok: true, created: true }));
+      } catch {
+        return withSecurityHeaders(
+          Response.json(
+            { ok: false, error: 'Connection error while resetting admin password.' },
             { status: 500 }
           )
         );
