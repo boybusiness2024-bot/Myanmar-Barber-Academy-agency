@@ -580,34 +580,34 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
     }
     if (st === 'interview') {
       return (
-        <span className="rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
+        <span className="whitespace-nowrap rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
           Stage 2: Interview
         </span>
       );
     }
     if (st === 'recalled') {
       return (
-        <span className="rounded-full border border-violet-600 bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
+        <span className="whitespace-nowrap rounded-full border border-violet-600 bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
           Stage 1 • Recalled
         </span>
       );
     }
     if (st === 'interview_failed') {
       return (
-        <span className="rounded-full border border-amber-600 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-          Stage 1 • Interview Not Passed
+        <span className="whitespace-nowrap rounded-full border border-amber-600 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+          Stage 1 • Not Passed
         </span>
       );
     }
     if (st === 'cv_accepted') {
       return (
-        <span className="rounded-full border border-black bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-black">
+        <span className="whitespace-nowrap rounded-full border border-black bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-black">
           Stage 1: CV Accepted
         </span>
       );
     }
     return (
-      <span className="rounded-full border border-neutral-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-neutral-600">
+      <span className="whitespace-nowrap rounded-full border border-neutral-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-neutral-600">
         Pending Review
       </span>
     );
@@ -616,13 +616,13 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 animate-fade-in">
       {/* FIXED TOP HEADER + SLEEK SINGLE-ROW TOOLBAR (Independent of scrolling list!) */}
-      <div className="shrink-0 space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="shrink-0 space-y-2.5 sm:space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-extrabold tracking-tight text-black sm:text-2xl">
+            <h2 className="hidden text-xl font-extrabold tracking-tight text-black sm:text-2xl lg:block">
               Applicants Directory
             </h2>
-            <p className="mt-0.5 text-xs text-neutral-500">
+            <p className="text-xs text-neutral-500 lg:mt-0.5">
               Showing{' '}
               <strong className="text-black tabular-nums">
                 {filtered.length === 0 ? 0 : startIdx + 1}–
@@ -631,7 +631,7 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
               of <strong className="text-black tabular-nums">{filtered.length}</strong> applicants
             </p>
           </div>
-          <span className="hidden rounded-full border border-neutral-200 bg-white px-3 py-1 text-[11px] font-semibold text-neutral-600 sm:inline-flex tabular-nums">
+          <span className="inline-flex rounded-full border border-neutral-200 bg-white px-3 py-1 text-[11px] font-semibold text-neutral-600 tabular-nums">
             Page {safePage} / {totalPages}
           </span>
         </div>
@@ -715,12 +715,22 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                 {moreMenuOpen && (
                   <>
                     <div
-                      className="fixed inset-0 z-20"
+                      className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
                       onClick={() => setMoreMenuOpen(false)}
                     />
-                    <div className="animate-scale-in absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-56 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-xl">
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-                        More Status Filters
+                    <div className="card-elevated animate-scale-in fixed inset-x-4 bottom-6 z-50 mx-auto max-w-xs rounded-2xl border border-neutral-200 bg-white p-2 shadow-2xl sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-56 sm:max-w-none sm:p-1.5">
+                      <div className="flex items-center justify-between px-3 py-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                          More Status Filters
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMoreMenuOpen(false)}
+                          className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-black sm:hidden cursor-pointer"
+                          aria-label="Close"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                       {MORE_STAGE_PILLS.map((item) => {
                         const active = stageFilter === item.key;
@@ -778,12 +788,22 @@ export function ApplicantsTab({ applications }: ApplicantsTabProps) {
                 {gradeMenuOpen && (
                   <>
                     <div
-                      className="fixed inset-0 z-20"
+                      className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
                       onClick={() => setGradeMenuOpen(false)}
                     />
-                    <div className="animate-scale-in absolute right-0 z-30 mt-2 w-48 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-xl">
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-                        Skill Grade
+                    <div className="card-elevated animate-scale-in fixed inset-x-4 bottom-6 z-50 mx-auto max-w-xs rounded-2xl border border-neutral-200 bg-white p-2 shadow-2xl sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-52 sm:max-w-none sm:p-1.5">
+                      <div className="flex items-center justify-between px-3 py-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                          Skill Grade (A / B / C)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setGradeMenuOpen(false)}
+                          className="rounded-full p-1 text-neutral-400 hover:bg-neutral-100 hover:text-black sm:hidden cursor-pointer"
+                          aria-label="Close"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                       {GRADE_TABS.map((tab) => {
                         const active = gradeFilter === tab.key;

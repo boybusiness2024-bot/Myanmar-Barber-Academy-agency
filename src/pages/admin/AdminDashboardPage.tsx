@@ -252,35 +252,54 @@ export function AdminDashboardPage() {
 
       {/* Right Workspace Column — Independently Scrollable Sections */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Context & Preferences Bar (Visible on Mobile, Tablet & Desktop — Theme + EN/MY, NO Share Button) */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200/80 bg-white px-3 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              className="btn-3d-pill rounded-xl border border-neutral-300 bg-white p-2 text-black cursor-pointer lg:hidden"
-              aria-label="Open menu"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-extrabold text-black">
-                {activeNavMeta?.label || t('admin.portal')}
-              </div>
-              <div className="truncate text-[10px] font-medium text-neutral-500">
-                Myanmar Barber Academy • {adminSession.role === 'super_admin' ? t('common.superAdmin') : t('common.admin')}
+        {/* Sleek Top Context & Preferences Bar — Balanced 2-tier mobile layout + single-row desktop */}
+        <header className="shrink-0 border-b border-neutral-200/80 bg-white">
+          {/* Primary Row: Menu + Active Page Title (left) | Desktop Controls or Mobile Home (right) */}
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="btn-3d-pill shrink-0 rounded-xl border border-neutral-300 bg-white p-2 text-black cursor-pointer lg:hidden"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-sm font-extrabold tracking-tight text-black sm:text-base">
+                    {activeNavMeta?.label || t('admin.portal')}
+                  </span>
+                  <span className="hidden rounded-full bg-black px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white sm:inline-block lg:hidden">
+                    {adminSession.role === 'super_admin' ? t('common.superAdmin') : t('common.admin')}
+                  </span>
+                </div>
+                <div className="truncate text-[10px] font-medium text-neutral-500">
+                  Myanmar Barber Academy • {adminSession.role === 'super_admin' ? t('common.superAdmin') : t('common.admin')}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <UiControlBar showShare={false} compact />
+            {/* Desktop Theme + Language controls (right) */}
+            <div className="hidden items-center gap-2 lg:flex">
+              <UiControlBar showShare={false} compact />
+            </div>
+
+            {/* Mobile compact Home pill (top-right) */}
             <Link
               to="/"
               className="btn-3d-pill inline-flex shrink-0 items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black lg:hidden"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
               <span>{t('common.home')}</span>
             </Link>
+          </div>
+
+          {/* Mobile & Tablet Dedicated Preferences Strip (cleanly full-width, zero awkward gaps) */}
+          <div className="mba-topbar flex items-center justify-between gap-2 border-t border-neutral-200/70 bg-neutral-50 px-3.5 py-2 sm:px-6 lg:hidden">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+              {t('common.switchTheme')}
+            </span>
+            <UiControlBar showShare={false} compact />
           </div>
         </header>
 

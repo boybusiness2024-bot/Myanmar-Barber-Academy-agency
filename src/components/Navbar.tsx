@@ -65,12 +65,12 @@ export function Navbar({ showBack = false, backTo, backLabel }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-neutral-200/80 bg-white/95 backdrop-blur-md">
-      {/* Top Utility Bar: Company Contact Info (left) + Theme, Language & Share (top-right corner) */}
-      <div className="mba-topbar border-b border-neutral-200/80 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-700 sm:px-6 sm:text-xs">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1">
+      {/* Top Utility Bar: Company Contact Info + Theme, Language & Share (balanced on mobile & desktop) */}
+      <div className="mba-topbar border-b border-neutral-200/80 bg-neutral-50 px-3.5 py-2 text-[11px] text-neutral-700 sm:px-6 sm:text-xs">
+        <div className="mx-auto flex max-w-5xl flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             {companyName && (
-              <div className="inline-flex items-center gap-1.5 font-bold text-black">
+              <div className="inline-flex items-center gap-1.5 font-extrabold text-black">
                 <Building2 className="h-3.5 w-3.5 shrink-0 text-black" />
                 <span>{companyName}</span>
               </div>
@@ -94,7 +94,7 @@ export function Navbar({ showBack = false, backTo, backLabel }: NavbarProps) {
             )}
           </div>
 
-          <div className="ml-auto shrink-0">
+          <div className="flex w-full items-center justify-end border-t border-neutral-200/60 pt-1.5 md:w-auto md:border-t-0 md:pt-0">
             <UiControlBar showShare compact />
           </div>
         </div>
