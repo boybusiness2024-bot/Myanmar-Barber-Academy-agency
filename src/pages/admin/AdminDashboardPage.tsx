@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useUi } from '../../contexts/UiPreferencesContext';
+import { UiControlBar } from '../../components/UiControlBar';
 import {
   DEFAULT_SITE_SETTINGS,
   subscribeAllApplications,
@@ -36,6 +38,7 @@ type TabKey = 'analytics' | 'applicants' | 'form' | 'logo' | 'admins' | 'profile
 
 export function AdminDashboardPage() {
   const { adminSession, loading: authLoading, logoutAdmin, hasPermission } = useAuth();
+  const { t } = useUi();
   const navigate = useNavigate();
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
@@ -51,12 +54,12 @@ export function AdminDashboardPage() {
     icon: React.ComponentType<{ className?: string }>;
     perm?: AdminPermission;
   }[] = [
-    { key: 'analytics', label: 'Analytics & Reports', group: 'Management', icon: BarChart3, perm: 'view_analytics' },
-    { key: 'applicants', label: 'Applicants Directory', group: 'Management', icon: Users, perm: 'view_applications' },
-    { key: 'form', label: 'Form Builder', group: 'Configuration', icon: FileSliders, perm: 'manage_form_fields' },
-    { key: 'logo', label: 'Logo & Branding', group: 'Configuration', icon: ImageIcon, perm: 'manage_logo' },
-    { key: 'admins', label: 'Admins & Permissions', group: 'Configuration', icon: Shield, perm: 'manage_admins' },
-    { key: 'profile', label: 'My Profile & Password', group: 'Account', icon: UserIcon },
+    { key: 'analytics', label: t('admin.nav.analytics'), group: 'Management', icon: BarChart3, perm: 'view_analytics' },
+    { key: 'applicants', label: t('admin.nav.applicants'), group: 'Management', icon: Users, perm: 'view_applications' },
+    { key: 'form', label: t('admin.nav.form'), group: 'Configuration', icon: FileSliders, perm: 'manage_form_fields' },
+    { key: 'logo', label: t('admin.nav.logo'), group: 'Configuration', icon: ImageIcon, perm: 'manage_logo' },
+    { key: 'admins', label: t('admin.nav.admins'), group: 'Configuration', icon: Shield, perm: 'manage_admins' },
+    { key: 'profile', label: t('admin.nav.profile'), group: 'Account', icon: UserIcon },
   ];
 
   const allowedNav = navItems.filter(
@@ -127,7 +130,7 @@ export function AdminDashboardPage() {
             Myanmar Barber Academy
           </div>
           <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-            {adminSession.role === 'super_admin' ? 'Super Admin' : 'Admin'}
+            {adminSession.role === 'super_admin' ? t('common.superAdmin') : t('common.admin')}
           </div>
         </div>
 
@@ -139,9 +142,9 @@ export function AdminDashboardPage() {
             return (
               <div key={groupName}>
                 <div className="px-3 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-                  {groupName}
+                  {t(`admin.group.${groupName}`, groupName)}
                 </div>
-                <div className="mt-1.5 space-y-1">
+                <div className="mt-1.5 space-y-1.5">
                   {items.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.key;
@@ -154,7 +157,7 @@ export function AdminDashboardPage() {
                         }}
                         className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition-all cursor-pointer ${
                           active
-                            ? 'bg-black text-white shadow-xs'
+                            ? 'btn-3d-primary text-white'
                             : 'text-neutral-700 hover:bg-neutral-100 hover:text-black'
                         }`}
                       >
@@ -172,7 +175,7 @@ export function AdminDashboardPage() {
 
       {/* Fixed Bottom Account Controls */}
       <div className="shrink-0 border-t border-neutral-200/80 p-3.5 space-y-2.5 bg-white">
-        <div className="flex items-center gap-3 rounded-xl border border-neutral-100 bg-neutral-50 px-3 py-2">
+        <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 shadow-xs">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-200 bg-white">
             {adminSession.photoUrl ? (
               <img
@@ -197,20 +200,20 @@ export function AdminDashboardPage() {
         <div className="flex items-center gap-2">
           <Link
             to="/"
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-black hover:border-black transition-colors"
+            className="btn-3d-pill flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-black"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Website</span>
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+            <span>{t('common.website')}</span>
           </Link>
           <button
             onClick={() => {
               logoutAdmin();
               navigate('/');
             }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+            className="btn-3d-pill flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sign Out</span>
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
+            <span>{t('common.signOut')}</span>
           </button>
         </div>
       </div>
@@ -221,7 +224,7 @@ export function AdminDashboardPage() {
   const isFullHeightPane = activeTab === 'applicants';
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-neutral-50/60 text-black">
+    <div className="mba-page-shell flex h-screen w-full overflow-hidden bg-neutral-50/60 text-black">
       {/* Fixed Left Sidebar (Desktop) */}
       <aside className="hidden h-full w-64 shrink-0 border-r border-neutral-200/90 bg-white lg:block">
         {renderSidebarContent()}
@@ -249,32 +252,36 @@ export function AdminDashboardPage() {
 
       {/* Right Workspace Column — Independently Scrollable Sections */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Bar (Mobile & Tablet Navigation + Desktop Slim Context Bar) */}
-        <header className="flex shrink-0 items-center justify-between border-b border-neutral-200/80 bg-white px-4 py-3 sm:px-6 lg:hidden">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Top Context & Preferences Bar (Visible on Mobile, Tablet & Desktop — Theme + EN/MY, NO Share Button) */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-neutral-200/80 bg-white px-3 py-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="rounded-xl border border-neutral-300 bg-white p-2 text-black hover:border-black cursor-pointer"
+              className="btn-3d-pill rounded-xl border border-neutral-300 bg-white p-2 text-black cursor-pointer lg:hidden"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="min-w-0">
               <div className="truncate text-sm font-extrabold text-black">
-                {activeNavMeta?.label || 'Admin Panel'}
+                {activeNavMeta?.label || t('admin.portal')}
               </div>
-              <div className="text-[10px] font-medium text-neutral-500">
-                Myanmar Barber Academy
+              <div className="truncate text-[10px] font-medium text-neutral-500">
+                Myanmar Barber Academy • {adminSession.role === 'super_admin' ? t('common.superAdmin') : t('common.admin')}
               </div>
             </div>
           </div>
-          <Link
-            to="/"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black hover:border-black"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Home</span>
-          </Link>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <UiControlBar showShare={false} compact />
+            <Link
+              to="/"
+              className="btn-3d-pill inline-flex shrink-0 items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black lg:hidden"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{t('common.home')}</span>
+            </Link>
+          </div>
         </header>
 
         {/* Independent Scroll Container for Active Tab */}

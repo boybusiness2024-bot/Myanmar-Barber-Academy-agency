@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import { confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import { useUi } from '../contexts/UiPreferencesContext';
+import { UiControlBar } from '../components/UiControlBar';
 
 export function ResetPasswordPage() {
+  const { t } = useUi();
   const [searchParams] = useSearchParams();
   const oobCode = (
     searchParams.get('code') ||
@@ -106,18 +109,21 @@ export function ResetPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-12 text-black">
+    <div className="mba-page-shell flex min-h-screen flex-col items-center justify-center bg-white px-4 py-8 text-black sm:py-12">
       <div className="w-full max-w-md animate-fade-in">
-        <Link
-          to="/"
-          className="mb-6 inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-3.5 py-1.5 text-xs font-semibold text-black hover:border-black transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Home</span>
-        </Link>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <Link
+            to="/"
+            className="btn-3d-pill inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-black"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{t('common.backHome')}</span>
+          </Link>
+          <UiControlBar showShare={false} compact />
+        </div>
 
-        <div className="card-elevated rounded-2xl p-7 sm:p-8">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-black text-white">
+        <div className="card-elevated rounded-2xl p-6 sm:p-8">
+          <div className="icon-3d flex h-12 w-12 items-center justify-center rounded-2xl text-white">
             <ShieldCheck className="h-5 w-5" />
           </div>
 

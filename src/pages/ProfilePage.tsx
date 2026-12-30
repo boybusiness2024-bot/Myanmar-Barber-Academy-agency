@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../contexts/AuthContext';
+import { useUi } from '../contexts/UiPreferencesContext';
 import { uploadFileToR2 } from '../lib/r2';
 import { toSafeErrorMessage } from '../lib/errors';
 import {
@@ -60,6 +61,7 @@ export function ProfilePage() {
     changeUserPassword,
     requestUserPasswordReset,
   } = useAuth();
+  const { t } = useUi();
   const [myApp, setMyApp] = useState<ApplicationRecord | null>(null);
   const [appLoading, setAppLoading] = useState(true);
   const [appointedAdmin, setAppointedAdmin] = useState<AdminAccount | null>(null);
@@ -199,8 +201,8 @@ export function ProfilePage() {
   const failedCount = history.filter((h) => h.outcome === 'failed').length;
 
   return (
-    <div className="min-h-screen bg-white text-black">
-      <Navbar showBack backTo="/" backLabel="Home" />
+    <div className="mba-page-shell min-h-screen bg-white text-black">
+      <Navbar showBack backTo="/" backLabel={t('common.home')} />
 
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         {loading || appLoading ? (
@@ -208,23 +210,23 @@ export function ProfilePage() {
             <Loader2 className="h-7 w-7 animate-spin text-black" />
           </div>
         ) : !user ? (
-          <div className="card-elevated rounded-2xl p-10 text-center">
+          <div className="card-elevated rounded-2xl p-8 text-center sm:p-10">
             <p className="text-sm text-neutral-600">
-              Please sign in with your Gmail account to view your personal profile.
+              {t('profile.signInPrompt')}
             </p>
             <Link
               to="/apply"
-              className="mt-5 inline-flex rounded-full bg-black px-6 py-3 text-sm font-semibold text-white hover:bg-neutral-800"
+              className="btn-3d-primary mt-5 inline-flex rounded-full px-6 py-3 text-sm font-semibold text-white"
             >
-              Sign In
+              {t('common.signIn')}
             </Link>
           </div>
         ) : (
           <div className="space-y-5 animate-fade-in">
             {/* Compact Profile Header Card (Click "Profile Settings" to edit Photo, Name & Password) */}
-            <section className="card-elevated flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50">
+            <section className="card-elevated flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 sm:p-5">
+              <div className="flex items-center gap-3.5 min-w-0 sm:gap-4">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-neutral-50 shadow-sm">
                   {user.photoUrl ? (
                     <img
                       src={user.photoUrl}
@@ -239,28 +241,28 @@ export function ProfilePage() {
                   <h1 className="truncate text-lg font-extrabold text-black">
                     {user.displayName}
                   </h1>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-neutral-500">
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-neutral-600">
                     <Mail className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">{user.email}</span>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-bold text-black">
-                      <History className="h-3 w-3" />
-                      Interviews Attended: {totalInterviews}
+                    <span className="inline-flex items-center gap-1 rounded-full border border-neutral-200 bg-neutral-100 px-2.5 py-0.5 text-[11px] font-bold text-black">
+                      <History className="h-3 w-3 shrink-0" />
+                      {t('profile.interviewsAttended')}: {totalInterviews}
                     </span>
                     {passedCount > 0 && (
                       <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                        Passed: {passedCount}
+                        {t('profile.passed')}: {passedCount}
                       </span>
                     )}
                     {failedCount > 0 && (
                       <span className="rounded-full border border-amber-500 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-                        Not Passed: {failedCount}
+                        {t('profile.notPassed')}: {failedCount}
                       </span>
                     )}
                     {totalRecalls > 0 && (
                       <span className="rounded-full border border-violet-500 bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
-                        Recalled: {totalRecalls}
+                        {t('profile.recalled')}: {totalRecalls}
                       </span>
                     )}
                   </div>
@@ -275,10 +277,10 @@ export function ProfilePage() {
                   setPasswordMsg('');
                   setPasswordErr('');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-black bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+                className="btn-3d-secondary inline-flex w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-black cursor-pointer sm:w-auto"
               >
-                <Settings className="h-3.5 w-3.5" />
-                <span>Profile &amp; Password</span>
+                <Settings className="h-3.5 w-3.5 shrink-0" />
+                <span>{t('profile.settings')}</span>
               </button>
             </section>
 

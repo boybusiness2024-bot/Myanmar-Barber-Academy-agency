@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../contexts/AuthContext';
+import { useUi } from '../contexts/UiPreferencesContext';
 import { uploadFileToR2 } from '../lib/r2';
 import { toSafeErrorMessage } from '../lib/errors';
 import {
@@ -42,6 +43,7 @@ export function ApplyPage() {
     requestUserPasswordReset,
     refreshUserProfile,
   } = useAuth();
+  const { t } = useUi();
   const [fields, setFields] = useState<FormField[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [existingApp, setExistingApp] = useState<ApplicationRecord | null>(null);
@@ -292,24 +294,24 @@ export function ApplyPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-black">
-      <Navbar showBack backTo="/" backLabel="Home" />
+    <div className="mba-page-shell min-h-screen bg-white text-black">
+      <Navbar showBack backTo="/" backLabel={t('common.home')} />
 
-      <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-12">
+      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
         {loading || checkingExisting ? (
           <div className="flex flex-col items-center justify-center py-24 text-neutral-500">
             <Loader2 className="h-7 w-7 animate-spin text-black" />
-            <p className="mt-3 text-sm font-medium">Loading...</p>
+            <p className="mt-3 text-sm font-medium">{t('common.loading')}</p>
           </div>
         ) : !user ? (
           /* Step 1: Easy Gmail Sign-In Gate */
-          <div className="card-elevated mx-auto max-w-md rounded-2xl p-7 text-center sm:p-8 animate-fade-in">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-black text-white">
+          <div className="card-elevated mx-auto max-w-md rounded-2xl p-6 text-center sm:p-8 animate-fade-in">
+            <div className="icon-3d mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white">
               <Lock className="h-5 w-5" />
             </div>
-            <h1 className="mt-5 text-xl font-bold text-black">Sign In to Apply</h1>
+            <h1 className="mt-5 text-xl font-extrabold text-black">{t('apply.signInTitle')}</h1>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600">
-              Sign in with your Gmail account to fill out the application form. Each Gmail account can submit one CV application.
+              {t('apply.signInDesc')}
             </p>
 
             {error && (
@@ -339,7 +341,7 @@ export function ApplyPage() {
                   />
                 </svg>
               )}
-              <span>Continue with Google (Gmail)</span>
+              <span>{t('apply.continueGoogle')}</span>
             </button>
 
             <div className="my-5 flex items-center gap-3">
@@ -352,7 +354,7 @@ export function ApplyPage() {
                 }}
                 className="text-[11px] font-semibold text-neutral-500 hover:text-black cursor-pointer"
               >
-                {showEmailLogin ? 'Hide Email Login' : 'Use Email & Password'}
+                {showEmailLogin ? t('apply.hideEmail') : t('apply.useEmail')}
               </button>
               <div className="h-px flex-1 bg-neutral-200" />
             </div>
@@ -457,7 +459,7 @@ export function ApplyPage() {
               <CheckCircle2 className="h-7 w-7" />
             </div>
             <h1 className="mt-5 text-2xl font-bold text-black">
-              Application Submitted
+              {t('apply.submittedTitle')}
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-neutral-600">
               Your CV details have been sent to our recruitment team. You will receive an email at{' '}
@@ -485,7 +487,7 @@ export function ApplyPage() {
               <UserCheck className="h-6 w-6" />
             </div>
             <h1 className="mt-5 text-xl font-bold text-black">
-              Application Already Submitted
+              {t('apply.alreadySubmitted')}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600">
               You have already submitted an application using <strong>{user.email}</strong>. Each Gmail account is limited to one application.
@@ -505,7 +507,7 @@ export function ApplyPage() {
                 Myanmar Barber Academy
               </div>
               <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-black">
-                Barber CV Application Form
+                {t('apply.formTitle')}
               </h1>
               <p className="mt-1.5 text-xs text-neutral-600">
                 Signed in as <span className="font-semibold text-black">{user.email}</span>
